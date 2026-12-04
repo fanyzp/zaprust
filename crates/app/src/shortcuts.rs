@@ -466,6 +466,20 @@ impl App {
         }
     }
 
+    /// Whether the connect gate currently holds: the link
+    /// flow is on screen and no session is linked, so no
+    /// chord may leave it. Native has no way into the chats
+    /// before connecting, and the connect screen paints no
+    /// exit either (see `draw_connect`); the chords that
+    /// switch screens (FocusSearch, OpenSettings) must not
+    /// become the back door. A linked session viewing its
+    /// connection state is already in, and its chords behave
+    /// as usual.
+    fn connect_gate_holds(&self) -> bool {
+        self.shell.screen == crate::state::Screen::Connect
+            && !self.session.live.as_ref().is_some_and(|s| s.status.is_linked())
+    }
+
     pub(crate) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         if self.session.code_prompt.is_some() || self.shell.ui_confirm.is_some() {
             return;
@@ -480,6 +494,20 @@ impl App {
         }
         let fired = ctx.input(fired_shortcut);
         let Some(action) = fired else { return };
+        // While the connect gate holds, only the chords that
+        // switch screens are suppressed (see connect_gate_holds);
+        // the rest keep their own gates (BlockChat answers only
+        // with a conversation open, which the gate state never
+        // has), so no chord becomes a back door and none is
+        // swallowed wider than the bypass it could open.
+        if self.connect_gate_holds()
+            && matches!(
+                action,
+                ShortcutAction::FocusSearch | ShortcutAction::OpenSettings
+            )
+        {
+            return;
+        }
         match action {
             ShortcutAction::NewChat => {
                 self.panels.new_chat.open = true;
@@ -565,8 +593,7 @@ impl App {
             }
             ShortcutAction::SearchChat => {
                 if self.shell.conversation_open {
-                    self.conversation.chat_search.open = true;
-                    self.conversation.chat_search.focus_armed = true;
+                    self.open_chat_search();
                 }
             }
             ShortcutAction::OpenSettings => {

@@ -192,6 +192,21 @@ pub fn scripted_business_messages() -> Vec<LiveMessage> {
         currency: "IDR".to_owned(),
         status: "ACCEPTED".to_owned(),
     };
+    // The passcode the service masked from linked devices:
+    // on the real backend it arrives as a business content
+    // placeholder message from the business itself (sender
+    // and timestamp intact), so the fixture carries it as a
+    // message of the notice kind, not as a stub row.
+    let mut passcode = LiveMessage::text(
+        "fake-biz-otp",
+        FAKE_BIZ_JID,
+        Some("Bumi Roast Coffee".to_owned()),
+        "You received a one-time passcode. For added security, you can only see it \
+         on your primary device for WhatsApp. Learn more",
+        1_700_000_410,
+        false,
+    );
+    passcode.kind = crate::LiveMessageKind::Notice(crate::LiveNoticeKind::OneTimeCode);
     let mut messages = vec![
         LiveMessage::text(
             "fake-biz-1",
@@ -201,6 +216,7 @@ pub fn scripted_business_messages() -> Vec<LiveMessage> {
             1_700_000_400,
             false,
         ),
+        passcode,
         order,
         LiveMessage::text(
             "fake-biz-2",
@@ -218,6 +234,44 @@ pub fn scripted_business_messages() -> Vec<LiveMessage> {
         message.sender_verified_name = Some("Bumi Roast Coffee".to_owned());
         message.sender_verified_level = Some("high".to_owned());
     }
+    // The official notices the service placed in this chat,
+    // as history-sync stub entries deliver them on the real
+    // backend: the encryption notice first, then the Meta AI
+    // and business-platform disclosures. They take the same
+    // message path as every other scripted row (a
+    // LiveMessage upsert of the notice kind), never a
+    // fixture-only rendering path.
+    let notice = |id: &str, kind: crate::LiveNoticeKind, body: &str, timestamp: i64| {
+        let mut msg = LiveMessage::text(id, FAKE_BIZ_JID, None, body, timestamp, false);
+        msg.kind = crate::LiveMessageKind::Notice(kind);
+        msg
+    };
+    messages.splice(
+        0..0,
+        [
+            notice(
+                "fake-biz-notice-e2e",
+                crate::LiveNoticeKind::Encryption,
+                "Messages and calls are end-to-end encrypted. Only people in this chat can \
+                 read, listen to, or share them. Click to learn more",
+                1_700_000_390,
+            ),
+            notice(
+                "fake-biz-notice-ai",
+                crate::LiveNoticeKind::MetaAi,
+                "AI from Meta receives messages to improve AI quality and generate messages \
+                 for this business. Click to learn more",
+                1_700_000_392,
+            ),
+            notice(
+                "fake-biz-notice-platform",
+                crate::LiveNoticeKind::Business,
+                "This business uses a secure service from Meta to manage this chat. Click to \
+                 learn more.",
+                1_700_000_395,
+            ),
+        ],
+    );
     messages
 }
 

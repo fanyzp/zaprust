@@ -34,7 +34,7 @@
 //! `App::join_community_group`.
 
 use crate::state::{App, Notice};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_6, SP_SECTION};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_SECTION};
 use crate::widgets::icon_button;
 use core::model::{
     demo_announcement_chat, demo_announcement_messages, demo_communities,
@@ -581,7 +581,7 @@ pub fn community_home(
 ) -> CommunityIntents {
     let mut intents = CommunityIntents::default();
     let total_groups = community.group_chat_ids.len() + community.other_group_ids.len();
-    crate::widgets::show_scroll_area(
+    crate::widgets::show_scroll_area_at_panel_edge(
         ui,
         "community_home",
         egui::ScrollArea::vertical().vertical_scroll_offset(scroll_offset),
@@ -815,6 +815,21 @@ impl App {
     /// announcement chat and the rest are its groups. Empty when
     /// nothing is tagged, which hides the chat-list entry.
     pub(crate) fn communities(&self) -> Vec<Community> {
+        if self.session.qa_empty_communities {
+            return Vec::new();
+        }
+        self.communities_real()
+    }
+
+    /// The communities as they actually are, without the QA
+    /// empty override above. Identity-bearing readers go
+    /// through here, so a screenshot session cannot corrupt
+    /// them: the create flow's ID allocation (a max over the
+    /// overridden empty list mints the same ID for every
+    /// creation in the session) and avatar classification (a
+    /// community JID read as a group, whose miss then caches
+    /// as a day-long negative, past the session).
+    pub(crate) fn communities_real(&self) -> Vec<Community> {
         if !self.session.live_mode {
             let mut all = demo_communities();
             all.extend(self.session.session_communities.iter().cloned());
@@ -1271,6 +1286,116 @@ impl App {
             .collect()
     }
 
+    /// The Communities panel's empty state (no communities
+    /// joined): the native illustration, heading and paragraph,
+    /// centered in the panel, with the accent link under them.
+    /// The link is the native one: WA Web points "See example
+    /// communities" at the About communities help page, so the
+    /// click opens that page in the browser. Native shows no
+    /// create row in this state; creation lives in the New chat
+    /// page, as it does here.
+    fn draw_communities_empty(ui: &mut egui::Ui, t: Tokens) {
+        let size = crate::empty_states::Pictogram::CommunitiesIntro.display_size();
+        let wrap_w = (ui.available_width() - 56.0).max(120.0);
+        let painter = ui.painter().clone();
+        // The native paragraph is centered, line by line.
+        // Wrap it by hand with measured word widths: the
+        // centered LayoutJob galley does not report the
+        // wrapped width reliably in this egui version.
+        let body_font = egui::FontId::proportional(14.5);
+        let mut body_lines: Vec<std::sync::Arc<egui::Galley>> = Vec::new();
+        let mut current = String::new();
+        for word in crate::i18n::t("communities.empty_body").split(' ') {
+            let trial =
+                if current.is_empty() { word.to_owned() } else { format!("{current} {word}") };
+            let fits = painter
+                .layout_no_wrap(trial.clone(), body_font.clone(), rgb(t.text_secondary))
+                .size()
+                .x
+                <= wrap_w;
+            if fits || current.is_empty() {
+                current = trial;
+            } else {
+                body_lines.push(painter.layout_no_wrap(
+                    current,
+                    body_font.clone(),
+                    rgb(t.text_secondary),
+                ));
+                current = word.to_owned();
+            }
+        }
+        if !current.is_empty() {
+            body_lines.push(painter.layout_no_wrap(current, body_font, rgb(t.text_secondary)));
+        }
+        let body_line_h = body_lines.first().map_or(19.0, |g| g.size().y);
+        let body_h = body_line_h * body_lines.len() as f32;
+        let link_galley = painter.layout_no_wrap(
+            crate::i18n::t("communities.see_examples"),
+            crate::theme::medium(14.5),
+            rgb(t.accent),
+        );
+        // Illustration, heading, paragraph, link, with the gaps
+        // the native block keeps between them.
+        let block_h = size.y + 24.0 + 26.0 + 8.0 + body_h + 16.0 + link_galley.size().y;
+        // Paint from the allocated rect, never from the
+        // viewport: anchored to the clip rect, the block
+        // re-centres on the visible region every frame, so
+        // when the viewport is shorter than the block its
+        // lower half paints below the fold and scrolling
+        // (which moves the viewport, and the paint with it)
+        // never reveals it. When the block fits, a spacer
+        // above the allocation keeps the native centring.
+        let viewport = ui.clip_rect();
+        let centre_pad = (viewport.height() - block_h) / 2.0;
+        if centre_pad > 0.0 {
+            ui.add_space(centre_pad);
+        }
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), block_h), Sense::hover());
+        let cx = rect.center().x;
+        let mut y = rect.top();
+        let img_rect = egui::Rect::from_min_size(Pos2::new(cx - size.x / 2.0, y), size);
+        crate::empty_states::paint_pictogram(
+            ui,
+            crate::empty_states::Pictogram::CommunitiesIntro,
+            img_rect,
+        );
+        y += size.y + 24.0;
+        painter.text(
+            Pos2::new(cx, y + 13.0),
+            egui::Align2::CENTER_CENTER,
+            crate::i18n::t("communities.empty_title"),
+            crate::theme::semibold(20.0),
+            rgb(t.text_primary),
+        );
+        y += 26.0 + 8.0;
+        for line in &body_lines {
+            painter.galley(
+                Pos2::new(cx - line.size().x / 2.0, y),
+                line.clone(),
+                rgb(t.text_secondary),
+            );
+            y += body_line_h;
+        }
+        y += 16.0;
+        let link_rect = egui::Rect::from_min_size(
+            Pos2::new(cx - link_galley.size().x / 2.0, y),
+            link_galley.size(),
+        );
+        let resp =
+            ui.interact(link_rect, egui::Id::unique("communities_see_examples"), Sense::click());
+        painter.galley(link_rect.min, link_galley, rgb(t.accent));
+        if resp.hovered() {
+            painter.line_segment(
+                [link_rect.left_bottom(), link_rect.right_bottom()],
+                egui::Stroke::new(1.0, rgb(t.accent)),
+            );
+        }
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            let _ = open::that("https://faq.whatsapp.com/495856382464992");
+        }
+    }
+
     /// The Communities overview: every community rendered
     /// inline in the list, the native construction. A LEFT
     /// panel (the owner's left-panel rule: secondary lists
@@ -1351,19 +1476,25 @@ impl App {
                 // rides here.
                 ui.horizontal(|ui| {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("communities.title"));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::outline_plus_circle(
-                            ui,
-                            t,
-                            "communities_header_plus",
-                            &crate::i18n::t("community.new"),
-                        ) {
-                            create_new = true;
-                        }
-                    });
+                    // The header plus rides only once a community
+                    // exists: the native empty panel carries the
+                    // title alone (creation there lives in the
+                    // New chat page, as in native).
+                    if !communities.is_empty() {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if crate::widgets::outline_plus_circle(
+                                ui,
+                                t,
+                                "communities_header_plus",
+                                &crate::i18n::t("community.new"),
+                            ) {
+                                create_new = true;
+                            }
+                        });
+                    }
                 });
                 ui.add_space(SP_3);
-                crate::widgets::show_scroll_area(
+                crate::widgets::show_scroll_area_at_panel_edge(
                     ui,
                     "communities_list",
                     egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(
@@ -1380,63 +1511,59 @@ impl App {
                         // opens the create form; the backend exposes a
                         // real creation command, so the row is a working
                         // entry, not a placeholder.
-                        let (rect, resp) = ui.allocate_exact_size(
-                            Vec2::new(ui.available_width(), crate::chat_list::ROW_H),
-                            Sense::click(),
-                        );
-                        // The shared opaque step wash (this
-                        // row's cover-thumb geometry is its own;
-                        // its state wash is not).
-                        crate::widgets::paint_list_row_wash(
-                            ui,
-                            t,
-                            rect,
-                            &resp,
-                            "community_new_row",
-                            false,
-                        );
-                        let thumb = egui::Rect::from_min_size(
-                            Pos2::new(rect.left() + 8.0, rect.center().y - 25.0),
-                            Vec2::splat(50.0),
-                        );
-                        ui.painter().rect_filled(
-                            thumb,
-                            CornerRadius::same(12),
-                            rgb(t.bg_panel_alt),
-                        );
-                        crate::icons::draw(
-                            ui.painter(),
-                            crate::icons::Icon::Plus,
-                            thumb.center(),
-                            crate::icons::SIZE_TAB,
-                            rgb(t.accent),
-                            rgb(t.bg_panel_alt),
-                        );
-                        ui.painter().text(
-                            Pos2::new(thumb.right() + 12.0, rect.center().y),
-                            egui::Align2::LEFT_CENTER,
-                            crate::i18n::t("community.new"),
-                            crate::theme::medium(17.0),
-                            rgb(t.text_primary),
-                        );
-                        crate::icons::draw(
-                            ui.painter(),
-                            crate::icons::Icon::ChevronRight,
-                            Pos2::new(rect.right() - 18.0, rect.center().y),
-                            crate::icons::SIZE_CONTROL,
-                            rgb(t.text_faint),
-                            rgb(t.bg_panel),
-                        );
-                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                            create_new = true;
-                        }
                         if communities.is_empty() {
-                            ui.add_space(SP_6);
-                            ui.label(
-                                RichText::new(crate::i18n::t("communities.empty"))
-                                    .size(15.0)
-                                    .color(rgb(t.text_secondary)),
+                            Self::draw_communities_empty(ui, t);
+                        } else {
+                            let (rect, resp) = ui.allocate_exact_size(
+                                Vec2::new(ui.available_width(), crate::chat_list::ROW_H),
+                                Sense::click(),
                             );
+                            // The shared opaque step wash (this
+                            // row's cover-thumb geometry is its own;
+                            // its state wash is not).
+                            crate::widgets::paint_list_row_wash(
+                                ui,
+                                t,
+                                rect,
+                                &resp,
+                                "community_new_row",
+                                false,
+                            );
+                            let thumb = egui::Rect::from_min_size(
+                                Pos2::new(rect.left() + 8.0, rect.center().y - 25.0),
+                                Vec2::splat(50.0),
+                            );
+                            ui.painter().rect_filled(
+                                thumb,
+                                CornerRadius::same(12),
+                                rgb(t.bg_panel_alt),
+                            );
+                            crate::icons::draw(
+                                ui.painter(),
+                                crate::icons::Icon::Plus,
+                                thumb.center(),
+                                crate::icons::SIZE_TAB,
+                                rgb(t.accent),
+                                rgb(t.bg_panel_alt),
+                            );
+                            ui.painter().text(
+                                Pos2::new(thumb.right() + 12.0, rect.center().y),
+                                egui::Align2::LEFT_CENTER,
+                                crate::i18n::t("community.new"),
+                                crate::theme::medium(17.0),
+                                rgb(t.text_primary),
+                            );
+                            crate::icons::draw(
+                                ui.painter(),
+                                crate::icons::Icon::ChevronRight,
+                                Pos2::new(rect.right() - 18.0, rect.center().y),
+                                crate::icons::SIZE_CONTROL,
+                                rgb(t.text_faint),
+                                rgb(t.bg_panel),
+                            );
+                            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                create_new = true;
+                            }
                         }
                         for (community, rows) in communities.iter().zip(inline.iter()) {
                             let total =
@@ -1668,7 +1795,7 @@ impl App {
     /// local id.
     fn add_session_community(&mut self, name: String, announcement_chat_id: u64) {
         let avatar_seed = name.bytes().fold(0u8, u8::wrapping_add);
-        let id = self.communities().iter().map(|c| c.id).max().unwrap_or(0) + 1;
+        let id = self.communities_real().iter().map(|c| c.id).max().unwrap_or(0) + 1;
         self.session.session_announcements.push(Chat {
             id: announcement_chat_id,
             kind: ChatKind::Group,
@@ -2100,6 +2227,7 @@ mod avatar_photo_tests {
             passkey: None,
             passkey_ceremony: Default::default(),
             account: String::new(),
+            meta_ai_jid: None,
             connected_at: None,
             syncing: false,
             sync_last_activity: None,
@@ -2158,6 +2286,7 @@ mod avatar_photo_tests {
             history_armed: HashSet::new(),
             paged_chats: HashSet::new(),
             paged_to_start: HashSet::new(),
+            history_boundary: HashSet::new(),
             poll_ballots: HashMap::new(),
             event_ballots: HashMap::new(),
         }

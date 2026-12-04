@@ -16,6 +16,7 @@ use eframe::egui::{
     self, Align, Color32, CornerRadius, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
 };
 
+mod avatar;
 #[cfg(test)]
 mod clamp_tests;
 mod click;
@@ -43,8 +44,8 @@ use media::{
 use poll::poll_option_row_h;
 use system::{
     buttons_block_h, event_card_h, event_desc_h, event_row_h, event_show_guests, event_tally_line,
-    interactive_line_h, list_block_h, list_row_h_for, order_summary_line, EVENT_GUESTS_H,
-    EVENT_LINE_H, EVENT_RSVP_H, INTERACTIVE_CHIP_H, INTERACTIVE_GAP,
+    interactive_line_h, list_block_h, order_summary_line, BUTTON_ROW_PITCH, EVENT_GUESTS_H,
+    EVENT_LINE_H, EVENT_RSVP_H,
 };
 use text::{
     clock_span, layout_text, measure_text, meta_display_text, meta_glyph_reserve,
@@ -97,6 +98,11 @@ pub(crate) enum BubbleAction {
     /// than buttons, and the choice's wire id and display
     /// text.
     InteractiveChoice(u64, bool, String, String),
+    /// Open the selection sheet of the list message `u64`
+    /// (its opener row was tapped): the sheet names the
+    /// message's sections and rows, and a pick answers
+    /// through [`BubbleAction::InteractiveChoice`].
+    OpenListSheet(u64),
     /// Answer the event message `u64` with this response.
     Rsvp(u64, core::model::EventRsvp),
     /// Change my extra-guest count on the event message `u64`
@@ -175,6 +181,10 @@ pub(super) struct BubbleFrame<'a> {
     embed: Option<EmbedLayout>,
     sender_h: f32,
     quote_h: f32,
+    /// Whether the chat is the Meta AI chat: its bodies route
+    /// through the math layout (see `crate::latex`) when they
+    /// carry formulas.
+    meta_ai: bool,
 }
 
 /// Width of the group sender-avatar column reserved at the left
@@ -306,6 +316,21 @@ pub(crate) fn inner_card_fill(t: Tokens, mine: bool) -> Color32 {
 pub(crate) fn on_card_fill(t: Tokens, mine: bool) -> Color32 {
     let base = if mine { t.bubble_out } else { t.bubble_in };
     rgb(core::theme::pressed_step(core::theme::pressed_step(base)))
+}
+
+/// The label on a list message's opener row: the sender's
+/// button text, or the localized fallback when the wire
+/// message carried none. `buttonText` is optional on the
+/// wire; without the fallback the bubble would paint no
+/// opener (and the hit test would match none), leaving the
+/// list's sections unreachable. Paint, measure, and the hit
+/// test all go through here so they agree.
+pub(crate) fn list_opener_label(button_label: &str) -> String {
+    if button_label.is_empty() {
+        crate::i18n::t("conversation.list_open")
+    } else {
+        button_label.to_owned()
+    }
 }
 
 /// The site name shown on a link embed: the URL's host with any
@@ -596,6 +621,19 @@ pub(crate) fn message_bubble(
         );
         return None;
     }
+    if let MessageKind::Notice(notice_kind) = msg.kind {
+        // The same interception for official notices: any
+        // caller gets the notice's native rendering, never a
+        // participant-bubble frame. The stub notices are the
+        // centered cards; the passcode notice keeps its own
+        // bubble silhouette.
+        if notice_kind == core::model::NoticeKind::OneTimeCode {
+            crate::conversation::otp_notice_bubble(ui, t, msg);
+        } else {
+            crate::conversation::notice_card(ui, t, notice_kind, &msg.body);
+        }
+        return None;
+    }
 
     let mine = msg.is_mine();
     let pad_x = 8.0;
@@ -791,6 +829,7 @@ pub(crate) fn message_bubble(
         embed,
         sender_h,
         quote_h,
+        meta_ai: chat.meta_ai,
     };
     let measured = measure::measure_kind(ui, &frame, &media, sender_w.max(quote_w));
     let body_galley = measured.body_galley;
@@ -800,7 +839,11 @@ pub(crate) fn message_bubble(
 
     // WhatsApp puts the time inside the bubble's last text line when the
     // last line leaves room for it; otherwise the meta gets its own row.
-    let last_line_w = body_galley.rows.last().map_or(0.0, |r| r.row.size.x);
+    // A math body was measured in rows, not a galley: its last
+    // row's width comes from the measure pass instead.
+    let last_line_w = measured
+        .body_last_line_w
+        .unwrap_or_else(|| body_galley.rows.last().map_or(0.0, |r| r.row.size.x));
     // Text bubbles keep the meta on the last line by widening the
     // bubble to fit it (WhatsApp's rule): a one-word message stays
     // one compact line instead of growing a second meta row.
@@ -917,15 +960,7 @@ pub(crate) fn message_bubble(
         // the way WhatsApp anchors the sender's avatar.
         if layout.show_avatar && !mine {
             let center = Pos2::new(alloc.left() + 14.0, rect.bottom() - 14.0);
-            match (msg.sender.as_deref(), media.sender_photo) {
-                (Some(_), Some(tex)) => {
-                    crate::widgets::paint_photo_avatar(painter, center, 13.0, tex)
-                }
-                (Some(name), None) => {
-                    crate::widgets::paint_avatar(painter, center, 13.0, false, sender_seed(name))
-                }
-                (None, _) => crate::widgets::paint_avatar(painter, center, 13.0, false, 0),
-            }
+            avatar::paint_sender_avatar(painter, center, msg.sender.as_deref(), media.sender_photo);
         }
 
         let x = rect.left() + pad_x;
@@ -986,9 +1021,9 @@ pub(crate) fn message_bubble(
 mod tests {
     use super::{
         album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h,
-        doc_dl_rect, human_size, is_placeholder_time, list_row_h_for, meta_display_text,
-        meta_glyph_reserve, poll_option_row_h, preview_site, reaction_strip_layout, tail_points,
-        tick_span, view_once_special_size, voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H,
+        doc_dl_rect, human_size, is_placeholder_time, meta_display_text, meta_glyph_reserve,
+        poll_option_row_h, preview_site, reaction_strip_layout, tail_points, tick_span,
+        view_once_special_size, voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H,
         ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE, CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X,
         DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, MAX_BUBBLE_W, META_GLYPH_SIZE, TAIL_HALF_DIAGONAL,
     };
@@ -1203,17 +1238,6 @@ mod tests {
         assert_eq!(poll_option_row_h(20.0), 36.0);
         assert_eq!(poll_option_row_h(34.0), 50.0);
         assert_eq!(poll_option_row_h(51.0), 67.0);
-    }
-
-    #[test]
-    fn list_rows_grow_with_the_title_wrap() {
-        // One-line rows keep their historical heights; a
-        // wrapped title adds its full height so the
-        // description always clears the title's last line.
-        assert_eq!(list_row_h_for(17.0, 0.0), 26.0);
-        assert_eq!(list_row_h_for(17.0, 14.0), 37.0);
-        assert_eq!(list_row_h_for(34.0, 0.0), 40.0);
-        assert_eq!(list_row_h_for(34.0, 14.0), 54.0);
     }
 
     #[test]

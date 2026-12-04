@@ -1101,6 +1101,9 @@ impl IdentityBook {
 }
 
 #[cfg(test)]
+#[path = "tests/bot_reply_tests.rs"]
+mod bot_reply_tests;
+#[cfg(test)]
 #[path = "tests/clear_chat_action_tests.rs"]
 mod clear_chat_action_tests;
 #[cfg(test)]
@@ -1121,6 +1124,9 @@ mod mute_action_tests;
 #[cfg(test)]
 #[path = "tests/mute_until_tests.rs"]
 mod mute_until_tests;
+#[cfg(test)]
+#[path = "tests/notice_translate_tests.rs"]
+mod notice_translate_tests;
 #[cfg(test)]
 #[path = "tests/passkey_translate_tests.rs"]
 mod passkey_translate_tests;

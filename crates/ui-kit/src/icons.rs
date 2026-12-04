@@ -11,9 +11,10 @@
 //! the hovered or selected glyph with [`draw_filled`], the
 //! reference client's two-style language.
 //!
-//! Five glyphs are not Material at all: Status, Channel,
-//! Communities, ChatPlus and ChatLines are WhatsApp's own WDS
-//! icons, compiled into the `whatsheaven-wds` and
+//! Eight glyphs are not Material at all: Status, Channel,
+//! Communities, ChatPlus, ChatLines, MetaAi, Verified and
+//! CalendarSearch are
+//! WhatsApp's own WDS icons, compiled into the `whatsheaven-wds` and
 //! `whatsheaven-wds-filled` fonts (registered in theme.rs) from
 //! the verbatim WDS SVG files in `packaging/wds/` by
 //! `packaging/wds-icons.py`. Their codepoints are private use
@@ -56,6 +57,8 @@ pub enum Icon {
     Help,
     Info,
     Check,
+    Block,
+    CheckCircle,
     ChevronLeft,
     ChevronRight,
     Sparkles,
@@ -65,7 +68,10 @@ pub enum Icon {
     ChevronDown,
     ChevronUp,
     CalendarMonth,
+    CalendarSearch,
     Reply,
+    OpenInNew,
+    ListBulleted,
     Copy,
     Edit,
     Delete,
@@ -111,6 +117,7 @@ pub enum Icon {
     GroupAdd,
     Eye,
     GridView,
+    FilterList,
     Dialpad,
     VideoCall,
     Mail,
@@ -123,6 +130,8 @@ pub enum Icon {
     ArrowBack,
     AtSign,
     AddPhoto,
+    MetaAi,
+    Verified,
 }
 
 /// The icon size grid (design standard, icon discipline):
@@ -190,6 +199,8 @@ pub fn glyph(icon: Icon) -> char {
         Icon::Help => '\u{e8fd}',                // help
         Icon::Info => '\u{e88e}',                // info
         Icon::Check => '\u{e668}',               // check
+        Icon::Block => '\u{f08c}',               // block
+        Icon::CheckCircle => '\u{f0be}',         // check_circle
         Icon::ChevronLeft => '\u{e5cb}',         // chevron_left
         Icon::ChevronRight => '\u{e5cc}',        // chevron_right
         Icon::Sparkles => '\u{e65f}',            // auto_awesome
@@ -198,8 +209,10 @@ pub fn glyph(icon: Icon) -> char {
         Icon::Pause => '\u{e034}',               // pause
         Icon::ChevronDown => '\u{e5cf}',         // expand_more
         Icon::ChevronUp => '\u{e5ce}',           // expand_less
-        Icon::CalendarMonth => '\u{ebcc}',       // calendar_month
+        Icon::CalendarMonth | Icon::CalendarSearch => '\u{ebcc}', // calendar_month (CalendarSearch is WDS in draw)
         Icon::Reply => '\u{e15e}',               // reply
+        Icon::OpenInNew => '\u{e89e}',           // open_in_new
+        Icon::ListBulleted => '\u{e241}',        // format_list_bulleted
         Icon::Copy => '\u{e14d}',                // content_copy
         Icon::Edit => '\u{f097}',                // edit
         Icon::Delete => '\u{e92e}',              // delete
@@ -245,6 +258,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::GroupAdd => '\u{e7f0}',            // group_add
         Icon::Eye => '\u{e8f4}',                 // visibility
         Icon::GridView => '\u{e9b0}',            // grid_view
+        Icon::FilterList => '\u{e152}',          // filter_list
         Icon::Dialpad => '\u{e0bc}',             // dialpad
         Icon::VideoCall => '\u{e070}',           // video_call
         Icon::Mail => '\u{e159}',                // mail
@@ -257,12 +271,16 @@ pub fn glyph(icon: Icon) -> char {
         Icon::ArrowBack => '\u{e5c4}',           // arrow_back
         Icon::AtSign => '\u{e0e6}',              // alternate_email
         Icon::AddPhoto => '\u{e439}',            // add_a_photo
+        // MetaAi and Verified never reach this font either:
+        // draw() routes them to the WDS fonts (see wds_glyph).
+        Icon::MetaAi => '\u{e65f}',              // auto_awesome (WDS in draw)
+        Icon::Verified => '\u{ef76}',            // verified (WDS in draw)
     }
 }
 
 /// The WDS codepoint for `icon` in the bundled WDS fonts, or
 /// None when the icon is a Material glyph. The WDS fonts carry
-/// only the five WhatsApp-native glyphs; their codepoints are
+/// only the seven WhatsApp-native glyphs; their codepoints are
 /// private use values local to those fonts (see
 /// packaging/wds-icons.py, which carries the same table).
 pub fn wds_glyph(icon: Icon) -> Option<char> {
@@ -272,6 +290,9 @@ pub fn wds_glyph(icon: Icon) -> Option<char> {
         Icon::Communities => Some('\u{e003}'), // wds-ic-communities
         Icon::ChatPlus => Some('\u{e004}'),    // wds-ic-new-chat
         Icon::ChatLines => Some('\u{e005}'),   // wds-ic-chat
+        Icon::MetaAi => Some('\u{e006}'),      // wds-ic-logo-meta-ai
+        Icon::Verified => Some('\u{e007}'),    // wds-ic-verified
+        Icon::CalendarSearch => Some('\u{e008}'), // wds-ic-calendar-search
         _ => None,
     }
 }

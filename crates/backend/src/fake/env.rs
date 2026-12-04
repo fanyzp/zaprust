@@ -5,6 +5,17 @@ pub(super) fn marathon_enabled() -> bool {
     std::env::var_os("WHATSHEAVEN_FAKE_MARATHON").is_some()
 }
 
+/// Whether the Meta AI fixture is scripted: the bot directory
+/// offer for the scripted Meta AI chat, the chat itself, its
+/// scripted conversation (a physics summary whose formulas
+/// exercise the math rendering), and a streamed reply to sends
+/// in it. Gated like the marathon chat so the standard
+/// fixtures (and every screenshot pair built on them) are
+/// unchanged unless a capture asks for them.
+pub(super) fn meta_ai_fixture_enabled() -> bool {
+    std::env::var_os("WHATSHEAVEN_FAKE_META_AI").is_some()
+}
+
 /// Whether the lock-fixture chats are scripted: a locked DM
 /// and a blocked promo DM, for the chat-lock and
 /// blocked-contacts surfaces. Gated like the marathon chat

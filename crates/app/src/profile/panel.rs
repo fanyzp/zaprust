@@ -20,6 +20,71 @@ use core::model::ChatKind;
 use eframe::egui::{self, RichText};
 
 impl App {
+    /// Whether a group member row names the contact whose
+    /// dock this is. Member rows carry full JIDs (the backend
+    /// emits them and the member resolver preserves them), so
+    /// the comparison is JID to JID, never against a bare
+    /// user part: device suffixes are stripped on both sides,
+    /// and the session's saved contact forms bridge the
+    /// phone and LID forms of the same person.
+    pub(crate) fn member_row_is_contact(&self, address: &str, contact_jid: &str) -> bool {
+        fn bare(jid: &str) -> String {
+            match jid.split_once('@') {
+                Some((user, server)) => {
+                    format!("{}@{server}", user.split(':').next().unwrap_or(user))
+                }
+                None => jid.to_owned(),
+            }
+        }
+        let address = bare(address);
+        let contact = bare(contact_jid);
+        if address == contact {
+            return true;
+        }
+        if let Some(session) = &self.session.live {
+            let canonical = |j: &str| {
+                session
+                    .saved_contact_forms
+                    .get(j)
+                    .map_or_else(|| j.to_owned(), Clone::clone)
+            };
+            if canonical(&address) == canonical(&contact) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The phone number to prefill for a contact JID, or an
+    /// empty string when the contact has no known number
+    /// form: the JID itself when it is a number JID, else the
+    /// saved form that resolves to or from it. An @lid JID's
+    /// own digits are not a phone number and never land in
+    /// the phone field.
+    pub(crate) fn contact_phone_form(&self, jid: &str) -> String {
+        let digits = |j: &str| j.split(['@', ':']).next().unwrap_or(j).to_owned();
+        if jid.ends_with("@s.whatsapp.net") {
+            return digits(jid);
+        }
+        if let Some(session) = &self.session.live {
+            if let Some(canonical) = session
+                .saved_contact_forms
+                .get(jid)
+                .filter(|c| c.ends_with("@s.whatsapp.net"))
+            {
+                return digits(canonical);
+            }
+            if let Some((form, _)) = session
+                .saved_contact_forms
+                .iter()
+                .find(|(form, canonical)| canonical == &jid && form.ends_with("@s.whatsapp.net"))
+            {
+                return digits(form);
+            }
+        }
+        String::new()
+    }
+
     /// The messages the profile dock's counts and gallery
     /// describe: the loaded conversation, falling back to the
     /// chat's archived messages when nothing is loaded, so a
@@ -147,6 +212,8 @@ impl App {
             if matches!(self.panels.profile_form_for, Some(prev) if prev != chat.id) {
                 self.panels.gallery_section = None;
                 self.shell.disappearing_open = false;
+                self.panels.profile_starred = false;
+                self.panels.profile_chat_lock = false;
             }
             self.panels.profile_form_for = Some(chat.id);
             self.panels.group_subject_edit = chat.title.clone();
@@ -178,6 +245,8 @@ impl App {
         let mut gallery_actions = super::gallery::GalleryActions::default();
         // Disappearing-panel clicks, applied the same way.
         let mut disappearing_actions = super::disappearing::DisappearingActions::default();
+        // Dock sub-page clicks (starred page), applied the same way.
+        let mut subpage_actions = super::subpages::DockSubpageActions::default();
         // Backend commands the business surfaces queue during
         // the draw; sent when the draw is done.
         let mut dock_commands: Vec<backend::BackendCommand> = Vec::new();
@@ -188,6 +257,9 @@ impl App {
         // The business Share row was clicked: the notice is
         // posted after the draw, like every dock outcome.
         let mut business_share = false;
+        // The business Add circle was clicked: the contact
+        // form opens after the draw, like every dock outcome.
+        let mut add_contact = false;
 
         // Member names for groups: the subtitle lists participants
         // in demo data; in live mode fall back to recent senders.
@@ -252,6 +324,11 @@ impl App {
                     .collect()
             })
             .unwrap_or_default();
+        // The user variant's identifier line: the live JID
+        // when live, nothing otherwise (demo data has no
+        // address to show, and no caption stands in for one).
+        let user_id_line: Option<String> =
+            if kind == ProfileKind::User { self.live_jid(chat.id) } else { None };
         // Header status line + variant inputs, resolved per kind.
         let subtitle = match kind {
             ProfileKind::Group => {
@@ -274,14 +351,17 @@ impl App {
                 }
             }
             ProfileKind::Ai => crate::i18n::t("profile.meta_ai_line"),
-            // The same line the conversation header shows: the
-            // chat's own in demo mode, the watched contact's
-            // real presence in live mode.
-            ProfileKind::User => self.header_subtitle(&chat),
+            // Native prints the contact's number centered
+            // under the name; presence stays in the
+            // conversation header, where it belongs. Demo
+            // chats carry no address, so their line stays the
+            // header line (the fixture's status text).
+            ProfileKind::User => match &user_id_line {
+                Some(jid) => super::identity::format_phone_number(jid),
+                None => self.header_subtitle(&chat),
+            },
         };
-        // The user variant's identifier line and About text: the
-        // live JID when live, nothing otherwise (demo data has
-        // no address to show, and no caption stands in for one).
+        // The user variant's About text.
         // In live mode the About is the contact's fetched About
         // (the backend's USync read), never the header subtitle:
         // the subtitle is presence ("online", "last seen ..."),
@@ -293,8 +373,6 @@ impl App {
         // fetch, so its About stays the fixture's status line:
         // the section appears when the subtitle is a status line
         // rather than a presence line.
-        let user_id_line: Option<String> =
-            if kind == ProfileKind::User { self.live_jid(chat.id) } else { None };
         let user_about: Option<String> = if kind == ProfileKind::User {
             if self.session.live_mode {
                 user_id_line
@@ -319,6 +397,53 @@ impl App {
         };
         let user_username =
             super::identity::contact_username_fetch(self, kind, &user_id_line, &mut dock_commands);
+        // Groups in common with this contact, from real
+        // membership data: live mode matches the contact's
+        // number against each group's fetched member rows
+        // (a group whose members were never fetched shows
+        // nothing rather than a guess); demo mode reads the
+        // fixture's member lists (see contact.rs).
+        let common_groups: Vec<super::contact::CommonGroup> = if kind == ProfileKind::User {
+            let shared: Vec<(u64, String, Option<String>, String)> =
+                if let Some(jid) = &user_id_line {
+                    self.chatlist
+                        .chats
+                        .iter()
+                        .filter(|c| c.kind == core::model::ChatKind::Group && !c.locked)
+                        .filter_map(|c| {
+                            let rows = self.panels.groups.live_members.get(&c.id)?;
+                            let names: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
+                            rows.iter()
+                                .any(|r| self.member_row_is_contact(&r.address, jid))
+                                .then(|| {
+                                    (c.id, c.title.clone(), c.community.clone(), names.join(", "))
+                                })
+                        })
+                        .collect()
+                } else {
+                    let first = chat.title.split_whitespace().next().unwrap_or("");
+                    super::contact::demo_common_groups(&self.chatlist.chats, first)
+                };
+            shared
+                .into_iter()
+                .filter_map(|(id, _, _, members_line)| {
+                    let group = self.chatlist.chats.iter().find(|c| c.id == id).cloned()?;
+                    let photo = self.chat_avatar_photo(&ctx, &group);
+                    Some(super::contact::CommonGroup {
+                        caption: group.community.clone(),
+                        chat: group,
+                        members_line,
+                        photo,
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let contact_rows = super::dock::ContactRows {
+            name: chat.title.clone(),
+            blocked: self.session.blocked_chats.contains(&chat.id),
+        };
         let ai_description: String = if self.session.live_mode {
             crate::i18n::t("profile.meta_ai_desc")
         } else {
@@ -363,16 +488,21 @@ impl App {
         // add forms): all go through `allocate_ui_with_layout`
         // with an explicit height.
         if !takeover {
-            // Native header anatomy: the close (or, on the verify
-            // panel, back) button sits at the left edge and the
-            // title follows it. The verify panel's header is two
-            // lines: its title and the chat's display name under it.
+            // Native header anatomy: the close (or, on a drilled
+            // sub-page, back) button sits at the left edge and
+            // the title follows it. The verify panel's header is
+            // two lines: its title and the chat's display name
+            // under it; the starred and chat lock pages carry
+            // their own one-line titles the same way.
             let verify = self.panels.profile_verify;
+            let starred_page = self.panels.profile_starred;
+            let lock_page = self.panels.profile_chat_lock;
+            let subpage = verify || starred_page || lock_page;
             ui.allocate_ui_with_layout(
                 egui::vec2(ui.available_width(), if verify { 40.0 } else { 28.0 }),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
-                    let (btn_icon, btn_tip) = if verify {
+                    let (btn_icon, btn_tip) = if subpage {
                         (Icon::ArrowBack, crate::i18n::t("common.back"))
                     } else {
                         (Icon::X, crate::i18n::t("common.close"))
@@ -382,6 +512,10 @@ impl App {
                     {
                         if verify {
                             self.panels.profile_verify = false;
+                        } else if starred_page {
+                            self.panels.profile_starred = false;
+                        } else if lock_page {
+                            self.panels.profile_chat_lock = false;
                         } else {
                             close = true;
                         }
@@ -400,6 +534,17 @@ impl App {
                                     .color(rgb(t.text_secondary)),
                             );
                         });
+                    } else if starred_page || lock_page {
+                        let page_title = crate::i18n::t(if starred_page {
+                            "profile.starred_messages"
+                        } else {
+                            "profile.chat_lock"
+                        });
+                        ui.label(
+                            RichText::new(page_title)
+                                .font(crate::theme::semibold(15.0))
+                                .color(rgb(t.text_primary)),
+                        );
                     } else {
                         ui.label(
                             RichText::new(info_title)
@@ -461,6 +606,10 @@ impl App {
                 self.shell.disappearing_open = false;
             } else if self.panels.gallery_section.is_some() {
                 self.panels.gallery_section = None;
+            } else if self.panels.profile_starred {
+                self.panels.profile_starred = false;
+            } else if self.panels.profile_chat_lock {
+                self.panels.profile_chat_lock = false;
             } else if self.panels.profile_verify {
                 self.panels.profile_verify = false;
             } else {
@@ -504,6 +653,24 @@ impl App {
                         chat.ephemeral_secs,
                         &mut disappearing_actions,
                     );
+                    return;
+                }
+                if self.panels.profile_starred {
+                    // The starred page takes the dock body over
+                    // from the Starred messages row: this chat's
+                    // starred entries only, read from the same
+                    // message source the info body's counts use
+                    // (the open conversation's working copy),
+                    // borrowed, not cloned per repaint.
+                    let source = self.profile_count_source(&chat);
+                    super::subpages::starred_dock_body(ui, t, source, &mut subpage_actions);
+                    return;
+                }
+                if self.panels.profile_chat_lock {
+                    // The chat lock page takes the dock body
+                    // over from the Chat lock row: the
+                    // explanation and the switch.
+                    super::subpages::chat_lock_body(ui, t, chat.locked, &mut intents);
                     return;
                 }
                 if self.panels.profile_verify {
@@ -581,11 +748,11 @@ impl App {
                     ProfileKind::User => {
                         // The business surfaces lead the panel,
                         // as native orders them: the category
-                        // and open lines under the name, then
-                        // the business section in the upper
-                        // half, before the Media row. A contact
-                        // with no business profile gets none of
-                        // it and no mute toggle row.
+                        // and open lines and the Add / Share
+                        // circles under the name, then the
+                        // business section in the upper half,
+                        // before the Media row. A contact with
+                        // no business profile gets none of it.
                         let biz_profile = user_id_line.as_deref().and_then(|jid| {
                             super::business::business_profile(&self.panels.business, jid)
                         });
@@ -594,13 +761,17 @@ impl App {
                             let number = jid.split(['@', ':']).next().unwrap_or(&jid);
                             let share_text = format!("{header_title}\n+{number}");
                             if let Some(profile) = &biz_profile {
-                                if super::business::business_identity_lines(
+                                let actions = super::business::business_identity_lines(
                                     ui,
                                     t,
                                     profile,
                                     &share_text,
-                                ) {
+                                );
+                                if actions.share {
                                     business_share = true;
+                                }
+                                if actions.add {
+                                    add_contact = true;
                                 }
                             }
                             super::business::business_section(
@@ -614,7 +785,6 @@ impl App {
                         profile_user_body(
                             ui,
                             t,
-                            user_id_line.as_deref(),
                             user_username.as_deref(),
                             user_about.as_deref(),
                             (media_count, link_count, doc_count),
@@ -622,7 +792,10 @@ impl App {
                             chat.locked,
                             super::remove_contact::is_saved_contact(self, chat.id),
                             chat.ephemeral_secs,
-                            biz_profile.as_ref().map(|_| chat.muted),
+                            chat.muted,
+                            biz_profile.is_some(),
+                            &common_groups,
+                            &contact_rows,
                             &mut intents,
                         );
                     }
@@ -750,19 +923,6 @@ impl App {
                             if dock_info_row(
                                 ui,
                                 t,
-                                Some((Icon::Lock, t.text_secondary)),
-                                &crate::i18n::t("profile.encryption"),
-                                Some(&crate::i18n::t("profile.encryption_more")),
-                                None,
-                                t.text_primary,
-                            )
-                            .clicked()
-                            {
-                                intents.open_verify = true;
-                            }
-                            if dock_info_row(
-                                ui,
-                                t,
                                 Some((Icon::Schedule, t.text_secondary)),
                                 &crate::i18n::t("profile.disappearing"),
                                 Some(&ephemeral_value(chat.ephemeral_secs)),
@@ -784,7 +944,20 @@ impl App {
                             )
                             .clicked()
                             {
-                                intents.toggle_lock = true;
+                                intents.open_chat_lock = true;
+                            }
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Lock, t.text_secondary)),
+                                &crate::i18n::t("profile.encryption"),
+                                Some(&crate::i18n::t("profile.encryption_more")),
+                                None,
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.open_verify = true;
                             }
                             dock_separator(ui, t);
                         }
@@ -815,6 +988,7 @@ impl App {
                                 t,
                                 chat.favorite,
                                 InfoDanger::ExitGroup,
+                                None,
                                 &mut intents,
                             );
                         } else {
@@ -1538,11 +1712,32 @@ impl App {
             self.panels.profile_verify = true;
         }
         if intents.open_starred {
-            self.shell.screen = crate::state::Screen::Starred;
+            self.panels.profile_starred = true;
+        }
+        if intents.open_chat_lock {
+            self.panels.profile_chat_lock = true;
+        }
+        if let Some(msg_id) = subpage_actions.open_message {
+            // A starred entry click locates the message in the
+            // conversation and closes the dock onto it, the way
+            // the global starred panel treats the open chat.
+            self.conversation.scroll_to_message = Some(msg_id);
+            self.conversation.highlight_message = Some(msg_id);
+            self.conversation.highlight_started = None;
+            self.panels.profile_starred = false;
             close = true;
         }
         if intents.toggle_favorite {
             self.apply_favorite(chat.id, !chat.favorite);
+        }
+        if intents.open_labels {
+            // The Add to list row opens the same label
+            // checklist the chat row menu's Labels entry opens.
+            self.panels.business.label_picker =
+                Some(crate::state::LabelPickerTarget::Chat(chat.id));
+        }
+        if let Some(id) = intents.open_chat {
+            open_sibling = Some(id);
         }
         if intents.toggle_lock {
             self.request_lock_chat(chat.id, !chat.locked);
@@ -1552,6 +1747,36 @@ impl App {
         }
         if business_share {
             self.shell.notice = Some(Notice::info(crate::i18n::t("business.profile_copied")));
+        }
+        if add_contact {
+            // The Add circle opens the app's add-contact
+            // path, the new-contact form, prefilled with this
+            // contact's name and number; its save sends the
+            // SaveContact command. The dock closes onto it.
+            // The prefill number is the contact's phone form
+            // (never an @lid's digits), and the form takes
+            // over the shared new-chat state clean: a lookup
+            // or save still in flight from the form's previous
+            // use is keyed on the markers below, and its late
+            // outcome would otherwise act on this form (a
+            // landed save starts a lookup for this number, a
+            // landed lookup opens the old contact's chat).
+            let number = user_id_line
+                .as_deref()
+                .map(|jid| self.contact_phone_form(jid))
+                .unwrap_or_default();
+            self.panels.new_chat.first_name = chat.title.clone();
+            self.panels.new_chat.surname = String::new();
+            self.panels.new_chat.phone = number;
+            self.panels.new_chat.save_error = None;
+            self.panels.new_chat.error = None;
+            self.panels.new_chat.not_found = None;
+            self.panels.new_chat.checking = None;
+            self.panels.new_chat.saving = None;
+            self.panels.new_chat.username_checking = None;
+            self.panels.new_chat.open = true;
+            self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+            close = true;
         }
         if intents.clear_chat {
             // Same reset the chat-list and conversation entry
@@ -1627,14 +1852,14 @@ impl App {
         if intents.focus_search {
             // The dock's Search action promises search inside
             // this conversation (its placement beside the call
-            // action says so): open the in-chat search strip for
-            // the chat the dock describes, with focus armed, and
-            // close the dock back onto the conversation. (Before
-            // this fix the action focused the chat-list search
-            // instead, which searches other chats entirely.)
-            self.conversation.chat_search.open = true;
+            // action says so): open the in-chat search panel for
+            // the chat the dock describes (the panel takes the
+            // dock slot over), and close the dock back onto the
+            // conversation. (Before this fix the action focused
+            // the chat-list search instead, which searches other
+            // chats entirely.)
+            self.open_chat_search();
             self.conversation.chat_search.chat_id = self.chatlist.selected_chat;
-            self.conversation.chat_search.focus_armed = true;
             close = true;
         }
         if let Some(text) = intents.suggestion {
@@ -1662,6 +1887,8 @@ impl App {
             self.panels.business.catalog_open_for = None;
             self.panels.gallery_section = None;
             self.shell.disappearing_open = false;
+            self.panels.profile_starred = false;
+            self.panels.profile_chat_lock = false;
             self.panels.profile_form_for = None;
             self.panels.groups.members_requested.remove(&chat.id);
             if let Some(jid) = self.live_jid(chat.id) {

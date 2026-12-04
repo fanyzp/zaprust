@@ -12,7 +12,11 @@
 "conversation.blocked_note" = "You blocked this contact"
 "conversation.unread_one" = "1 unread message"
 "conversation.unread_messages" = "{count} unread messages"
-"conversation.encryption_notice" = "Messages are end-to-end encrypted."
+"conversation.encryption_notice" = "Messages and calls are end-to-end encrypted. Only people in this chat can read, listen to, or share them. Click to learn more"
+"conversation.history_boundary" = "Use WhatsApp on your phone to see messages from before {date}."
+"conversation.unknown_business_safety" = "This business won't see if you read their messages until you reply or add them as a contact."
+"conversation.safety_block" = "Block"
+"conversation.safety_keep" = "Continue"
 "conversation.disappearing_set" = "Disappearing messages set to {duration}. New messages will disappear after that time."
 "conversation.disappearing_off_notice" = "Disappearing messages turned off."
 "conversation.more_options" = "More options"
@@ -39,6 +43,7 @@
 "conversation.editing_message" = "Editing message"
 "conversation.type_message" = "Type a message"
 "conversation.unsupported" = "This message is not supported"
+"conversation.list_open" = "View list"
 
 # ---- composer hint bar ----
 # ---- attach menu and composer attachments ----

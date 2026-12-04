@@ -456,6 +456,12 @@ pub enum LiveMessageKind {
         footer: String,
         /// The buttons, in wire order.
         buttons: Vec<LiveButton>,
+        /// Which wire family the message arrived as; the
+        /// answer proto differs per family. Defaulted so
+        /// rows archived before the field existed still
+        /// read back.
+        #[serde(default)]
+        flavor: LiveButtonsFlavor,
     },
     /// A list message: a title, a body (in [`LiveMessage::body`]), and sections of pickable rows.
     /// An answer names the row it picks by id.
@@ -500,6 +506,40 @@ pub enum LiveMessageKind {
     /// undecryptable placeholder in its place, and a later
     /// successful decryption upserts the real message over it under the same protocol id.
     Unavailable,
+    /// An official notice the service placed in the
+    /// conversation: a history-sync stub entry whose stub type
+    /// is one of the notice types (the encryption notice, the
+    /// business-platform disclosures, the Meta AI
+    /// disclosure). The body carries the notice's own text,
+    /// composed from the stub type at translation time. It is
+    /// not a participant message: no sender, no quoting, no
+    /// reactions, and it never counts as unread.
+    Notice(LiveNoticeKind),
+}
+
+/// Which official notice a [`LiveMessageKind::Notice`]
+/// carries: the card's tone and icon follow the kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum LiveNoticeKind {
+    /// The end-to-end encryption notice (stub types
+    /// `E2E_ENCRYPTED` and `E2E_ENCRYPTED_NOW`).
+    Encryption,
+    /// The business-platform disclosure (the `BIZ_*` privacy
+    /// mode and intro stubs and the verified `BLUE_MSG_*`
+    /// family): the business uses a service from Meta or
+    /// other companies to manage the chat.
+    Business,
+    /// The Meta AI disclosure (the `BIZ_BOT_*` messaging
+    /// stubs): AI receives and generates messages for the
+    /// business.
+    MetaAi,
+    /// The one-time passcode notice: the business content
+    /// placeholder whose type is `MASK_LINKED_DEVICES` (the
+    /// service withheld the message's content from linked
+    /// devices). Unlike the stub notices this one is a real
+    /// message in the stream, with a sender and a timestamp,
+    /// and renders in the incoming-bubble silhouette.
+    OneTimeCode,
 }
 
 /// Media kinds carried by [`LiveMessageKind::Media`].
@@ -519,6 +559,25 @@ pub enum MediaKind {
     Document,
     /// Sticker.
     Sticker,
+}
+
+/// Which wire family a [`LiveMessageKind::Buttons`] message
+/// arrived as. A quick-reply answer is a different proto per
+/// family (a buttons response, a template button reply, an
+/// interactive response), so the send path must know which
+/// family it is answering; the rendering is the same for all
+/// three.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum LiveButtonsFlavor {
+    /// A `buttonsMessage`: answered with a buttons response.
+    #[default]
+    Buttons,
+    /// A hydrated template message: answered with a template
+    /// button reply (which also names the button's index).
+    Template,
+    /// An `interactiveMessage` carrying a native-flow button
+    /// set: answered with an interactive response.
+    Interactive,
 }
 
 /// What activating a [`LiveButton`] does when it is more than
@@ -543,6 +602,16 @@ pub struct LiveButton {
     pub id: String,
     /// The label shown on the button.
     pub text: String,
+    /// The button's position in the wire button list it
+    /// arrived in, counted before any button was dropped
+    /// (an unknown kind, an empty label): a template answer
+    /// names the picked button by this index, so it must be
+    /// the wire position, not the position among the
+    /// buttons that survived translation. Defaulted so rows
+    /// archived before the field existed still read back
+    /// (they answer with index 0, as they did before).
+    #[serde(default)]
+    pub index: u32,
     /// The button's action payload, when it carries one;
     /// `None` is the plain quick reply an answer names by id.
     /// Defaulted so rows archived before the field existed still read back.

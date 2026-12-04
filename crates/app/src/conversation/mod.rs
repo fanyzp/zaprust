@@ -5,12 +5,13 @@
 pub(crate) mod anchor;
 mod composer;
 mod dock_overlay;
+mod search_panel;
 pub(crate) mod selection;
 mod stream;
 
 /// The stream's centered system pill, shared with the bubble
 /// renderer (its system-message fallback draws the same pill).
-pub(crate) use stream::{system_pill, SystemPillKind};
+pub(crate) use stream::{notice_card, otp_notice_bubble, system_pill, SystemPillKind};
 
 /// The floating composer's lift off the bottom edge of the
 /// conversation panel: the composer stack, the stream's bottom
@@ -74,7 +75,7 @@ pub(crate) fn chat_search_fold(conversation: &[core::model::Message]) -> u64 {
 
 use crate::bubble::{message_bubble, BubbleAction, MediaCtx};
 use crate::state::{App, Notice};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_HALF};
+use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_HALF};
 use core::model::{Delivery, Message};
 use core::theme::Tokens;
 use eframe::egui::{
@@ -405,311 +406,6 @@ impl App {
         }
     }
 
-    /// Steps the in-chat search to the next (`dir` 1) or
-    /// previous (`dir` -1) match, wrapping at both ends, and
-    /// lands the stream on it (section 25).
-    pub(crate) fn chat_search_step(&mut self, dir: i32) {
-        let count = self.conversation.chat_search.matches.len();
-        if count == 0 {
-            return;
-        }
-        let idx = self
-            .conversation
-            .chat_search
-            .current
-            .and_then(|c| self.conversation.chat_search.matches.iter().position(|m| *m == c))
-            .unwrap_or(0);
-        let next = (idx as i32 + dir).rem_euclid(count as i32) as usize;
-        self.conversation.chat_search.current = Some(self.conversation.chat_search.matches[next]);
-        self.conversation.scroll_to_message = self.conversation.chat_search.current;
-    }
-
-    /// Closes the in-chat search session whole: strip, date
-    /// popup, current-match wash.
-    pub(crate) fn close_chat_search(&mut self) {
-        self.conversation.chat_search.open = false;
-        self.conversation.chat_search.current = None;
-        self.conversation.chat_search.date_open = false;
-        self.conversation.chat_search.date_error = false;
-    }
-
-    /// The in-chat search strip (section 25): query field,
-    /// position readout, previous / next, the date-jump entry,
-    /// and close, on one bar under the conversation header.
-    /// Matches are computed over the open conversation (the
-    /// chat's local archive) with the one visible-text
-    /// matcher; the current match wears the steady wash the
-    /// stream paints while the strip is open.
-    pub(crate) fn draw_chat_search_strip(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        // A search belongs to one chat: a different open chat
-        // starts a fresh session.
-        if self.conversation.chat_search.chat_id != self.chatlist.selected_chat {
-            self.conversation.chat_search.chat_id = self.chatlist.selected_chat;
-            self.conversation.chat_search.query.clear();
-            self.conversation.chat_search.current = None;
-            self.conversation.chat_search.matches.clear();
-            self.conversation.chat_search.cache_key = (String::new(), 0, 0, 0, 0);
-            self.conversation.chat_search.date_open = false;
-            self.conversation.chat_search.date_error = false;
-        }
-        // In-chat search and jump-to-date answer over the
-        // chat's whole history: page the archive in before the
-        // matches below are computed over the conversation, or
-        // they would silently cover only the retained window.
-        // After the first page-in the latch makes
-        // this a no-op check.
-        if self.session.live_mode {
-            self.page_chat_fully(self.chatlist.selected_chat);
-        }
-        // Recompute the matches when the query or the
-        // conversation moved since the last computation.
-        let key = (
-            self.conversation.chat_search.query.clone(),
-            self.conversation.conversation.len(),
-            self.conversation.conversation.first().map_or(0, |m| m.id),
-            self.conversation.conversation.last().map_or(0, |m| m.id),
-            chat_search_fold(&self.conversation.conversation),
-        );
-        if key != self.conversation.chat_search.cache_key {
-            let query_changed = key.0 != self.conversation.chat_search.cache_key.0;
-            self.conversation.chat_search.cache_key = key;
-            self.conversation.chat_search.matches = self
-                .conversation
-                .conversation
-                .iter()
-                .filter(|m| {
-                    core::filter::message_text_matches(m, &self.conversation.chat_search.query)
-                })
-                .map(|m| m.id)
-                .collect();
-            if self.conversation.chat_search.query.trim().is_empty() {
-                self.conversation.chat_search.current = None;
-            } else if query_changed || self.conversation.chat_search.current.is_none() {
-                self.conversation.chat_search.current =
-                    self.conversation.chat_search.matches.last().copied();
-                if query_changed {
-                    self.conversation.scroll_to_message = self.conversation.chat_search.current;
-                }
-            } else if !self
-                .conversation
-                .chat_search
-                .matches
-                .contains(&self.conversation.chat_search.current.unwrap_or(0))
-            {
-                self.conversation.chat_search.current =
-                    self.conversation.chat_search.matches.last().copied();
-            }
-        }
-        let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
-        let mut close = false;
-        let mut step: i32 = 0;
-        let mut toggle_date = false;
-        let frame = egui::Frame::new()
-            .fill(rgb(t.bg_panel))
-            .inner_margin(Margin::symmetric(12, 6))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let resp = crate::widgets::text_field(
-                        ui,
-                        t,
-                        &mut self.conversation.chat_search.query,
-                        &crate::i18n::t("search.in_chat_hint"),
-                        200.0,
-                    );
-                    if self.conversation.chat_search.focus_armed {
-                        resp.request_focus();
-                        self.conversation.chat_search.focus_armed = false;
-                    }
-                    if resp.has_focus() {
-                        let (enter, shift) =
-                            ui.input(|i| (i.key_pressed(egui::Key::Enter), i.modifiers.shift));
-                        if enter {
-                            step = if shift { -1 } else { 1 };
-                        }
-                    }
-                    ui.add_space(SP_2);
-                    if !self.conversation.chat_search.query.trim().is_empty() {
-                        if self.conversation.chat_search.matches.is_empty() {
-                            ui.label(
-                                RichText::new(crate::i18n::t("search.no_results"))
-                                    .size(12.0)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                        } else if let Some(current) = self.conversation.chat_search.current {
-                            let pos = self
-                                .conversation
-                                .chat_search
-                                .matches
-                                .iter()
-                                .position(|m| *m == current)
-                                .map_or(0, |p| p + 1);
-                            let label =
-                                crate::i18n::tf("search.position", "current", &pos.to_string())
-                                    .replace(
-                                        "{total}",
-                                        &self.conversation.chat_search.matches.len().to_string(),
-                                    );
-                            ui.label(RichText::new(label).size(12.0).color(rgb(t.text_secondary)));
-                        }
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::X,
-                            26.0,
-                            &crate::i18n::t("common.close"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            close = true;
-                        }
-                        if crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::ChevronDown,
-                            26.0,
-                            &crate::i18n::t("search.next"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            step = 1;
-                        }
-                        if crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::ChevronUp,
-                            26.0,
-                            &crate::i18n::t("search.previous"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            step = -1;
-                        }
-                        if crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::CalendarMonth,
-                            26.0,
-                            &crate::i18n::t("search.jump_to_date"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            toggle_date = true;
-                        }
-                    });
-                });
-            });
-        ui.painter().hline(
-            frame.response.rect.x_range(),
-            frame.response.rect.bottom() - 0.5,
-            Stroke::new(1.0_f32, rgb(t.border)),
-        );
-        if step != 0 {
-            self.chat_search_step(step);
-        }
-        if toggle_date {
-            self.conversation.chat_search.date_open = !self.conversation.chat_search.date_open;
-            self.conversation.chat_search.date_error = false;
-        }
-        if self.conversation.chat_search.date_open {
-            self.draw_chat_search_date_popup(ui, t, frame.response.rect);
-        }
-        if escape {
-            if self.conversation.chat_search.date_open {
-                self.conversation.chat_search.date_open = false;
-            } else {
-                close = true;
-            }
-        }
-        if close {
-            self.close_chat_search();
-        }
-    }
-
-    /// The date-jump popup (section 25): one date field and a
-    /// Go button, anchored under the search strip's right end.
-    /// A valid date lands the stream on the first message of
-    /// the first day at or after it; an invalid one shows its
-    /// error inline and lands nowhere.
-    fn draw_chat_search_date_popup(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: Tokens,
-        strip_rect: egui::Rect,
-    ) {
-        let mut go = false;
-        egui::Area::new(egui::Id::unique("chat_search_date"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::new(strip_rect.right() - 252.0, strip_rect.bottom() + 6.0))
-            .show(ui.ctx(), |ui| {
-                crate::theme::popup_frame(t).show(ui, |ui| {
-                    ui.set_width(228.0);
-                    ui.label(
-                        RichText::new(crate::i18n::t("search.jump_to_date"))
-                            .font(crate::theme::semibold(12.0))
-                            .color(rgb(t.text_primary)),
-                    );
-                    ui.add_space(SP_1_5);
-                    ui.horizontal(|ui| {
-                        let resp = crate::widgets::text_field(
-                            ui,
-                            t,
-                            &mut self.conversation.chat_search.date_text,
-                            "YYYY-MM-DD",
-                            130.0,
-                        );
-                        if resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                            go = true;
-                        }
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("search.go"),
-                            crate::widgets::Btn::Primary,
-                        )
-                        .clicked()
-                        {
-                            go = true;
-                        }
-                    });
-                    if self.conversation.chat_search.date_error {
-                        ui.add_space(SP_1_5);
-                        ui.label(
-                            RichText::new(crate::i18n::t("search.date_invalid"))
-                                .size(12.0)
-                                .color(rgb(t.danger)),
-                        );
-                    }
-                });
-            });
-        if go {
-            match parse_search_date(&self.conversation.chat_search.date_text) {
-                Some((y, m, d)) => {
-                    let target = core::filter::civil_day_ordinal(y, m, d);
-                    let today = crate::live::local_day(crate::state::now_unix() as i64);
-                    if let Some(idx) = core::filter::jump_to_date_index(
-                        &self.conversation.conversation,
-                        target,
-                        today,
-                    ) {
-                        self.conversation.scroll_to_message =
-                            Some(self.conversation.conversation[idx].id);
-                        self.conversation.chat_search.current = None;
-                    }
-                    self.conversation.chat_search.date_open = false;
-                    self.conversation.chat_search.date_error = false;
-                }
-                None => {
-                    self.conversation.chat_search.date_error = true;
-                }
-            }
-        }
-    }
 
     pub(crate) fn draw_conversation(&mut self, root: &mut egui::Ui) {
         // The header badges from the same verified book as
@@ -748,13 +444,19 @@ impl App {
             self.shell.anim.chat_fade =
                 Some(self.fresh_anim(crate::motion::dur::SWITCH, root.ctx()));
         }
-        let switch_p = crate::motion::Anim::drive(&mut self.shell.anim.chat_fade, root.ctx(), now);
+        let switch_p = crate::motion::Anim::drive_with(
+            &mut self.shell.anim.chat_fade,
+            root.ctx(),
+            now,
+            crate::motion::ease_wa_signature,
+        );
         // Read-by-action engagement detected during this draw
         // (scroll to the newest messages, composer use, a sent
         // reply). Flushed after the panel; see live.rs.
         let mut engaged = false;
-        // The chat info dock: a right panel beside the
-        // conversation column (Telegram-style). Its width
+        // The right dock slot: the chat info dock, or the
+        // in-chat search panel while a search session holds
+        // the slot (opening search takes it over). Its width
         // glides on the house slide duration; while it closes,
         // the body still renders into the shrinking panel but
         // its intents are discarded. The scalar runs every frame
@@ -762,15 +464,18 @@ impl App {
         // narrow widths the dock overlays the conversation
         // instead of taking layout space (see dock_overlay).
         let zone_rect = root.available_rect_before_wrap();
-        let (dock_overlay, dock_target) = dock_overlay::dock_layout(
-            zone_rect.width(),
-            self.shell.single_pane,
-            self.panels.profile_open,
-        );
+        let dock_open = self.panels.profile_open || self.conversation.chat_search.open;
+        let (dock_overlay, dock_target) =
+            dock_overlay::dock_layout(zone_rect.width(), self.shell.single_pane, dock_open);
         self.panels.profile_dock_overlay = dock_overlay;
         let dock_secs = (self.settings.motion.duration(crate::motion::dur::SLIDE) / 1000.0) as f32;
         let dock_w = crate::anim::scalar(root, "profile_dock_w", dock_target, dock_secs);
-        let dock_exiting = !self.panels.profile_open;
+        let dock_exiting = !dock_open;
+        if !self.conversation.chat_search.open && dock_w <= 0.5 {
+            // The slot has fully closed on the search panel:
+            // its content latch releases.
+            self.conversation.chat_search.in_dock = false;
+        }
         if dock_w > 0.5 && !dock_overlay {
             let panel = egui::Panel::right("profile_dock")
                 .exact_size(dock_w)
@@ -781,7 +486,7 @@ impl App {
                         .inner_margin(Margin::symmetric(16, 12)),
                 )
                 .show(root, |ui| {
-                    self.draw_profile_dock(ui, dock_exiting);
+                    self.draw_dock_content(ui, dock_exiting);
                 });
             // The seam separating the dock from the
             // conversation column it narrows, at the standard
@@ -920,12 +625,28 @@ impl App {
                                     if chat.verified {
                                         let (r, _) = ui
                                             .allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                                        crate::widgets::verified_badge(
-                                            ui.painter(),
-                                            r.center(),
-                                            7.5,
-                                            t,
-                                        );
+                                        if chat.meta_ai {
+                                            // The bot's badge is
+                                            // WhatsApp's own verified
+                                            // glyph (the WDS asset in
+                                            // the icon font), drawn in
+                                            // the badge color.
+                                            crate::icons::draw(
+                                                ui.painter(),
+                                                crate::icons::Icon::Verified,
+                                                r.center(),
+                                                15.0,
+                                                rgb(t.badge_bg),
+                                                rgb(t.bg_panel),
+                                            );
+                                        } else {
+                                            crate::widgets::verified_badge(
+                                                ui.painter(),
+                                                r.center(),
+                                                7.5,
+                                                t,
+                                            );
+                                        }
                                     }
                                     if chat.meta_ai {
                                         let (r, _) = ui.allocate_exact_size(
@@ -1012,8 +733,7 @@ impl App {
                                 )
                                 .clicked()
                                 {
-                                    self.conversation.chat_search.open = true;
-                                    self.conversation.chat_search.focus_armed = true;
+                                    self.open_chat_search();
                                 }
                                 // Channels cannot be called:
                                 // the call actions are not
@@ -1065,12 +785,6 @@ impl App {
                     header_frame.response.rect.bottom() - 0.5,
                     Stroke::new(1.0_f32, rgb(t.border)),
                 );
-
-                // The in-chat search strip (section 25), under
-                // the header while a search session is open.
-                if self.conversation.chat_search.open {
-                    self.draw_chat_search_strip(ui, t);
-                }
 
                 // A blocked direct chat says so under its header,
                 // with the way back right there. The conversation
@@ -1552,8 +1266,7 @@ pub(crate) fn write_zip_export(
     Ok(path)
 }
 
-/// The conversation header avatar (AI chats get the sparkles
-/// avatar). Returns true when clicked (opens the profile panel).
+/// The conversation header avatar. Returns true when clicked (opens the profile panel).
 fn header_avatar(
     ui: &mut egui::Ui,
     chat: &core::model::Chat,
@@ -1781,41 +1494,5 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
-    }
-}
-
-/// Parses the date-jump field's text as a strict YYYY-MM-DD
-/// calendar date. The civil round-trip rejects real-looking
-/// impossibilities (February 30, month 13) instead of landing
-/// on a neighbouring day.
-pub(crate) fn parse_search_date(text: &str) -> Option<(i64, u32, u32)> {
-    let mut parts = text.trim().split('-');
-    let y: i64 = parts.next()?.parse().ok()?;
-    let m: u32 = parts.next()?.parse().ok()?;
-    let d: u32 = parts.next()?.parse().ok()?;
-    if parts.next().is_some()
-        || !(1..=9999).contains(&y)
-        || !(1..=12).contains(&m)
-        || !(1..=31).contains(&d)
-    {
-        return None;
-    }
-    let ordinal = core::filter::civil_day_ordinal(y, m, d);
-    (crate::live::civil_from_days(ordinal) == (y, m, d)).then_some((y, m, d))
-}
-
-#[cfg(test)]
-mod search_date_tests {
-    use super::parse_search_date;
-
-    #[test]
-    fn strict_dates_parse_and_impossible_ones_do_not() {
-        assert_eq!(parse_search_date("2026-11-22"), Some((2026, 11, 22)));
-        assert_eq!(parse_search_date(" 2026-01-05 "), Some((2026, 1, 5)));
-        assert_eq!(parse_search_date("2026-02-30"), None, "February has no 30th");
-        assert_eq!(parse_search_date("2026-13-01"), None);
-        assert_eq!(parse_search_date("22-11-2026"), None);
-        assert_eq!(parse_search_date("2026/11/22"), None);
-        assert_eq!(parse_search_date(""), None);
     }
 }

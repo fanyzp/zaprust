@@ -18,7 +18,7 @@ default = ["whatsapp"]
 # tokio and tracing are used only by the whatsapp module (and, for
 # tokio, the calls-gated audio helper), so they ride along here
 # instead of taxing the fake-only build.
-whatsapp = ["dep:whatsapp-rust", "dep:diesel", "dep:tokio", "dep:tracing", "dep:ureq", "dep:image", "whatsapp-rust/passkey"]
+whatsapp = ["dep:whatsapp-rust", "dep:diesel", "dep:tokio", "dep:tracing", "dep:ureq", "dep:image", "dep:serde_json", "whatsapp-rust/passkey"]
 # Voice/video calls. The feature set is assembled by hand instead of
 # using the library's umbrella `voip` feature: the umbrella pulls
 # voip-libopus (a C library binding), while WhatsApp calls natively
@@ -87,6 +87,11 @@ whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "e634
 # matches the one the protocol library itself uses.
 diesel = { version = "2.4", default-features = false, features = ["sqlite"], optional = true }
 serde = { workspace = true }
+# JSON for one boundary: native-flow button parameters arrive
+# as a JSON string inside the interactive message proto, and
+# the interactive response's parameters leave the same way.
+# Used only by the whatsapp module.
+serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
 store = { path = "../store" }

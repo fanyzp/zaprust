@@ -202,6 +202,7 @@ impl crate::state::App {
             passkey: None,
             passkey_ceremony: Default::default(),
             account: String::new(),
+            meta_ai_jid: None,
             connected_at: None,
             syncing: false,
             sync_last_activity: None,
@@ -263,6 +264,7 @@ impl crate::state::App {
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
             paged_to_start: std::collections::HashSet::new(),
+            history_boundary: std::collections::HashSet::new(),
             poll_ballots: HashMap::new(),
             event_ballots: HashMap::new(),
         };
@@ -1871,9 +1873,12 @@ impl crate::state::App {
     /// bubble. Returns false (and sends nothing) when the
     /// message is not a failed own echo, or its kind carries no
     /// reusable payload: media echoes keep no bytes (the file
-    /// would have to be picked again), and interactive echoes
-    /// keep only the rendered kind, not the wire spec, so
-    /// neither can be re-dispatched honestly from the echo.
+    /// would have to be picked again), so they cannot be
+    /// re-dispatched honestly from the echo. Interactive
+    /// answers are the exception: their wire spec is retained
+    /// at answer time (`SessionState::interactive_answers`),
+    /// so a failed answer's retry re-dispatches the answer
+    /// itself, never its label as a plain text.
     ///
     /// The retry goes out under the echo's OWN protocol ID (the
     /// ID bound when the original send was filed or when its
@@ -1905,7 +1910,25 @@ impl crate::state::App {
             return false;
         };
         let ephemeral_secs = self.ephemeral_secs_of(chat_id);
-        let command = match &msg.kind {
+        // An interactive answer's echo is a plain text
+        // message; without the retained spec it would fall
+        // into the Text arm below and resend as a plain text,
+        // losing the answer's binding to the original.
+        let command = if let Some(answer) = self.session.interactive_answers.get(&msg_id) {
+            BackendCommand::SendInteractiveResponse {
+                chat_jid: jid.clone(),
+                send_id: Some(proto_id.clone()),
+                message_id: answer.message_id.clone(),
+                sender_jid: answer.sender_jid.clone(),
+                from_me: false,
+                is_list: answer.is_list,
+                flavor: answer.flavor,
+                choice_index: answer.choice_index,
+                choice_id: answer.choice_id.clone(),
+                choice_text: answer.choice_text.clone(),
+            }
+        } else {
+            match &msg.kind {
             MessageKind::Text => BackendCommand::SendText {
                 chat_jid: jid.clone(),
                 send_id: Some(proto_id.clone()),
@@ -1931,6 +1954,7 @@ impl crate::state::App {
                 ephemeral_secs,
             },
             _ => return false,
+            }
         };
         // Dispatch first: flipping the echo to
         // Sending before the dispatch, through the wrapper
@@ -2009,6 +2033,7 @@ mod qr_gate_tests {
             passkey: None,
             passkey_ceremony: Default::default(),
             account: String::new(),
+            meta_ai_jid: None,
             connected_at: None,
             syncing: false,
             sync_last_activity: None,
@@ -2065,6 +2090,7 @@ mod qr_gate_tests {
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
             paged_to_start: std::collections::HashSet::new(),
+            history_boundary: std::collections::HashSet::new(),
             poll_ballots: HashMap::new(),
             event_ballots: HashMap::new(),
         };
@@ -2272,6 +2298,7 @@ mod logout_tests {
             passkey: None,
             passkey_ceremony: Default::default(),
             account: "Test account".to_owned(),
+            meta_ai_jid: None,
             connected_at: None,
             syncing: false,
             sync_last_activity: None,
@@ -2328,6 +2355,7 @@ mod logout_tests {
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
             paged_to_start: std::collections::HashSet::new(),
+            history_boundary: std::collections::HashSet::new(),
             poll_ballots: HashMap::new(),
             event_ballots: HashMap::new(),
         });

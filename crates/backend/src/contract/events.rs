@@ -68,6 +68,14 @@ pub enum BackendEvent {
         /// The confirmed restriction.
         restriction: AccountRestriction,
     },
+    /// The Meta AI bot this account is offered, read from the server's bot directory once per connect. `Some` carries the bot's chat JID (a `@bot` address); `None` means the
+    /// directory was read and offers this account no Meta AI bot: availability is server-gated per account and region, so the app hides its Meta AI entry on `None` instead of
+    /// presenting a chat that could never answer. A directory read that fails is not reported at all (the backend stays silent, like its other connect-time fetches), so this
+    /// event only ever states what the server actually said. The persona a send to the bot must carry stays inside the backend; the app needs only the address.
+    MetaAiOffered {
+        /// Chat JID of the offered Meta AI bot, or `None` when the server offers none.
+        chat_jid: Option<String>,
+    },
     /// A chat appeared or changed.
     ChatUpsert(LiveChat),
     /// A community was created by this client (the answer to [`BackendCommand::CreateCommunity`]). The community's announcement group shares the community JID, so the JID doubles as the announcement chat's address.
@@ -1616,6 +1624,21 @@ pub enum BackendEvent {
         /// remain, or the page carried nothing): the app
         /// latches the chat's history state and never asks again for this chat's older pages.
         end_of_history: bool,
+    },
+    /// A history transfer for this chat reported that older
+    /// messages remain on the phone beyond what the transfer
+    /// carried (the conversation's end-of-history marker says
+    /// the primary still holds more): the app shows the
+    /// native "use your phone to see older messages" pill at
+    /// the top of the conversation until a fetched page
+    /// reports the history exhausted. Emitted alongside the
+    /// history sync that carried the marker; the app latches
+    /// it, so repeats are harmless.
+    HistoryBoundary {
+        /// Chat JID the transfer belongs to.
+        chat_jid: String,
+        /// Older messages remain on the phone.
+        more_on_phone: bool,
     },
     /// An older-history request ended without an answer: the
     /// send itself failed, or the phone never answered within

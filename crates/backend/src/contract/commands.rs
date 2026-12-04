@@ -968,6 +968,14 @@ pub enum BackendCommand {
         from_me: bool,
         /// True for a list row answer, false for a button.
         is_list: bool,
+        /// Which wire family the answered message arrived
+        /// as; the answer proto differs per family. Ignored
+        /// for list answers (always a list response).
+        flavor: crate::LiveButtonsFlavor,
+        /// The chosen button's index in its message (a
+        /// template button reply names it). 0 for the other
+        /// families, whose answers do not carry an index.
+        choice_index: u32,
         /// The chosen button or row's wire id.
         choice_id: String,
         /// The chosen button or row's label (the echo text).

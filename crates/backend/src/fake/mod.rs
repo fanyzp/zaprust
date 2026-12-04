@@ -63,7 +63,8 @@ pub use directory::{FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY};
 pub use messages::{
     demo_script, scripted_bidi_fixture_messages, scripted_easter_egg_messages,
     scripted_lock_fixture_messages, scripted_marathon_messages, scripted_messages,
-    scripted_stress_group_messages, scripted_stress_messages, DemoStep,
+    scripted_meta_ai_messages, scripted_stress_group_messages, scripted_stress_messages,
+    DemoStep,
 };
 pub use status::scripted_statuses;
 
@@ -104,6 +105,12 @@ pub const FAKE_OWN_LID: &str = "10000000000@lid";
 
 /// JID of the scripted DM chat.
 pub const FAKE_DM_JID: &str = "10000000001@s.whatsapp.net";
+
+/// JID of the scripted Meta AI bot chat (Meta AI fixture gate
+/// only): the assistant's real service address on the bot
+/// server, so the app's JID-based Meta AI treatment runs
+/// against the same address shape the real backend reports.
+pub const FAKE_META_AI_JID: &str = "867051314767696@bot";
 
 /// JID of the scripted marathon chat: 600 generated messages
 /// for exercising the conversation stream's windowing. Only
@@ -627,6 +634,11 @@ impl Backend for FakeBackend {
                 .chain(scripted_group_messages())
                 .chain(scripted_channel_history())
                 .chain(if marathon_enabled() { scripted_marathon_messages() } else { Vec::new() })
+                .chain(if meta_ai_fixture_enabled() {
+                    scripted_meta_ai_messages()
+                } else {
+                    Vec::new()
+                })
                 .map(|m| ((m.chat_jid.clone(), m.id.clone()), m))
                 .collect();
         // The channel directory state: FetchChannels reports

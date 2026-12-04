@@ -26,14 +26,29 @@
 //! Layout: on desktop the screen is a left list panel in the
 //! Starred / Calls family (see `App::list_panel`), with the
 //! conversation placeholder in the right pane. In single-pane
-//! modes (portrait included) the same content fills the screen.
-//! The viewer is a full-screen overlay in the media viewer's
-//! family, opened from a feed row or from My Status.
+//! modes (portrait included) this content is the top section
+//! of the combined Updates surface (portrait.rs), over the
+//! Channels section. The viewer is a full-screen overlay in
+//! the media viewer's family, opened from a feed row or from
+//! My Status.
 
 use crate::state::upsert_status;
 use crate::state::{App, Notice, PhotoFetchState, StagedStatusMedia, StatusEntry, StatusViewer};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_4};
 use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
+
+/// The portrait status card's size: the phone client's
+/// tall card, wide enough for three across a phone width
+/// with the row's gaps.
+const STATUS_CARD_W: f32 = 104.0;
+const STATUS_CARD_H: f32 = 156.0;
+
+/// The status card's corner radius.
+const STATUS_CARD_RADIUS: f32 = 16.0;
+
+/// The status card's avatar radius: the ringed disc near
+/// the card's top, at the phone client's proportion.
+const STATUS_CARD_AVATAR_R: f32 = 21.0;
 
 /// A status's lifetime: it leaves the feed 24 hours after it
 /// was posted.
@@ -58,6 +73,18 @@ const TEXT_STATUS_BACKGROUND_ARGB: u32 = 0xFF00_A884;
 
 /// One feed row's display data, gathered before painting so
 /// the row pass holds no borrow of the app while it clicks.
+/// What one status media pick attempt did, so a caller can
+/// react: the header opens the composer for a staged file
+/// and for a refusal (the composer is where the refusal
+/// renders), while a cancelled dialog changes nothing and
+/// stays silent.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StatusPickOutcome {
+    Staged,
+    Refused,
+    Cancelled,
+}
+
 struct FeedRow {
     /// The author's JID.
     author_jid: String,
@@ -88,14 +115,69 @@ enum FeedRowAction {
     /// Flip the author's status mute.
     ToggleMute,
 }
+/// The status create menu (Photos & videos, Text): the
+/// panel header's outline plus, the portrait Add status
+/// card and the portrait compose FAB all open this same
+/// menu, same entries, same order. The picks land in the
+/// flags and the caller applies them with
+/// `App::open_status_create`.
+pub(crate) fn status_create_menu(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    anchor: &egui::Response,
+    media: &mut bool,
+    composer: &mut bool,
+) {
+    egui::Popup::menu(anchor)
+        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+        .width(220.0)
+        .show(|ui| {
+            if crate::widgets::menu_item_icon(
+                ui,
+                t,
+                None,
+                &crate::i18n::t("updates.menu_photos_videos"),
+                None,
+            )
+            .clicked()
+            {
+                *media = true;
+                ui.close();
+            }
+            if crate::widgets::menu_item_icon(
+                ui,
+                t,
+                None,
+                &crate::i18n::t("updates.menu_text"),
+                None,
+            )
+            .clicked()
+            {
+                *composer = true;
+                ui.close();
+            }
+        });
+    crate::anim::stock_popup_enter(
+        ui.ctx(),
+        egui::Popup::default_response_id(anchor),
+        anchor.rect.center(),
+    );
+}
 
 impl App {
     /// The Updates screen: a left list panel with the
-    /// conversation placeholder beside it in two-pane mode, the
-    /// same content full-screen in single-pane modes (the
-    /// portrait bottom bar's second tab lands here too).
+    /// conversation placeholder beside it in two-pane mode,
+    /// the same content full-screen in single-pane modes,
+    /// and in portrait the phone client's combined surface
+    /// takes over (see `draw_updates_portrait` in
+    /// portrait.rs: the Status section over the Channels
+    /// section, one scroll).
     pub(crate) fn draw_updates(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
+        if self.shell.portrait {
+            self.draw_updates_portrait(root);
+            return;
+        }
         if self.shell.single_pane {
             egui::CentralPanel::default()
                 .frame(
@@ -103,7 +185,21 @@ impl App {
                         .fill(rgb(t.bg_panel))
                         .inner_margin(Margin::symmetric(16, 10)),
                 )
-                .show(root, |ui| self.updates_content(ui, false));
+                .show(root, |ui| {
+                    // The content renders its rows directly
+                    // with no scroll of its own, so the
+                    // single-pane surface wraps it in the
+                    // panel-edge vertical scroll the other
+                    // list panels use: without it a feed
+                    // taller than the window leaves its lower
+                    // rows unreachable.
+                    crate::widgets::show_scroll_area_at_panel_edge(
+                        ui,
+                        "updates_single_pane",
+                        egui::ScrollArea::vertical().auto_shrink([false, false]),
+                        |ui| self.updates_content(ui, false),
+                    );
+                });
             return;
         }
         let panel = self.list_panel(root);
@@ -120,16 +216,12 @@ impl App {
 
     /// The Status destination's own right side, per the native
     /// catalogue: the grey status glyph, the "Share status"
-    /// title and one subtitle line, then two dark circular
-    /// actions (text status, photo and video). Both actions are
-    /// real: text opens the composer, photo and video runs the
-    /// composer's media picker and opens the composer on the
-    /// staged file. The surface is the right side's ladder rung
-    /// (the rail token), not the chat ground.
+    /// title and one subtitle line, nothing else. Creation
+    /// lives in the panel header's plus menu, not here. The
+    /// surface is the right side's ladder rung (the rail
+    /// token), not the chat ground.
     fn draw_status_placeholder(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let mut text_status = false;
-        let mut media_status = false;
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
             root,
             |ui| {
@@ -156,105 +248,41 @@ impl App {
                             .size(14.0)
                             .color(rgb(t.text_secondary)),
                     );
-                    ui.add_space(SP_4);
-                    ui.horizontal(|ui| {
-                        ui.add_space((ui.available_width() / 2.0 - 76.0).max(0.0));
-                        for (icon, key) in [
-                            (crate::icons::Icon::Edit, "updates.text_status"),
-                            (crate::icons::Icon::PhotoCamera, "updates.photo_video"),
-                        ] {
-                            ui.vertical(|ui| {
-                                // The reference action buttons are
-                                // wide ovals, about 75 by 63 px
-                                // (critique pass 3 zoom measure),
-                                // not circles: an ellipse at the
-                                // same aspect and height.
-                                let (rect, resp) =
-                                    ui.allocate_exact_size(Vec2::new(67.0, 56.0), Sense::click());
-                                let ellipse: Vec<Pos2> = (0..24)
-                                    .map(|i| {
-                                        let a = std::f32::consts::TAU * (i as f32 / 24.0);
-                                        Pos2::new(
-                                            rect.center().x + 33.5 * a.cos(),
-                                            rect.center().y + 28.0 * a.sin(),
-                                        )
-                                    })
-                                    .collect();
-                                ui.painter().add(egui::Shape::convex_polygon(
-                                    ellipse,
-                                    rgb(t.bg_search),
-                                    egui::Stroke::NONE,
-                                ));
-                                crate::icons::draw(
-                                    ui.painter(),
-                                    icon,
-                                    rect.center(),
-                                    24.0,
-                                    rgb(t.text_primary),
-                                    rgb(t.bg_search),
-                                );
-                                ui.add_space(SP_1);
-                                ui.label(
-                                    RichText::new(crate::i18n::t(key))
-                                        .size(12.0)
-                                        .color(rgb(t.text_secondary)),
-                                );
-                                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                    if key == "updates.text_status" {
-                                        text_status = true;
-                                    } else {
-                                        media_status = true;
-                                    }
-                                }
-                            });
-                            ui.add_space(SP_3);
-                        }
-                    });
                 });
             },
         );
-        if text_status {
-            self.panels.updates.composer_open = true;
-            self.panels.updates.error = None;
-        }
-        if media_status {
-            self.pick_status_media();
-            if self.panels.updates.staged.is_some() {
-                self.panels.updates.composer_open = true;
-                self.panels.updates.error = None;
-            }
-        }
     }
 
     /// The Updates content, shared by the panel and the
-    /// full-screen page: title, My Status row, then the feed
-    /// grouped by author under Recent updates / Viewed
-    /// headers, or the feed's empty state. The title is the
-    /// panel-header semibold 19 on both surfaces, the
-    /// reference client's panel header treatment.
-    fn updates_content(&mut self, ui: &mut egui::Ui, _panel: bool) {
+    /// portrait combined surface's Status section: title, My
+    /// Status row, then the feed grouped by author under
+    /// Recent updates / Viewed headers, or the feed's empty
+    /// state. The title is the panel-header semibold 19 on
+    /// both surfaces, the reference client's panel header
+    /// treatment.
+    pub(crate) fn updates_content(&mut self, ui: &mut egui::Ui, _panel: bool) {
         let t = self.tokens();
         let now = self.status_now();
         self.prune_statuses();
         // Header: the shared panel treatment (destination
         // title at semibold 22), the kebab, and the outline
-        // plus circle that opens the status composer, the
-        // reference panel's construction. The kebab carries
-        // the composer's door again plus Status privacy, which
+        // plus circle, the reference panel's construction. The
+        // plus opens the native create menu (Photos & videos,
+        // Text); the kebab carries Status privacy alone, which
         // lives on the Settings privacy page.
         let mut header_composer = false;
+        let mut header_media = false;
         let mut header_privacy = false;
         ui.horizontal(|ui| {
             crate::widgets::panel_title(ui, t, &crate::i18n::t("updates.title"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if crate::widgets::outline_plus_circle(
+                let plus = crate::widgets::outline_plus_circle_response(
                     ui,
                     t,
                     "status_header_plus",
                     &crate::i18n::t("updates.composer_title"),
-                ) {
-                    header_composer = true;
-                }
+                );
+                status_create_menu(ui, t, &plus, &mut header_media, &mut header_composer);
                 ui.add_space(SP_1);
                 let kebab = crate::widgets::panel_kebab(
                     ui,
@@ -265,18 +293,6 @@ impl App {
                     .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
                     .width(220.0)
                     .show(|ui| {
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Plus),
-                            &crate::i18n::t("updates.composer_title"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            header_composer = true;
-                            ui.close();
-                        }
                         if crate::widgets::menu_item_icon(
                             ui,
                             t,
@@ -297,10 +313,7 @@ impl App {
                 );
             });
         });
-        if header_composer {
-            self.panels.updates.composer_open = true;
-            self.panels.updates.error = None;
-        }
+        self.open_status_create(header_media, header_composer);
         if header_privacy {
             // Status privacy lives on the Settings privacy
             // page: land there, not on the Settings root.
@@ -318,6 +331,7 @@ impl App {
         // I have none (the reference client's split).
         let mut open_composer = false;
         let mut open_mine = false;
+        let mut open_privacy = false;
         {
             // The My Status row is a shared list row, on the
             // shared grid like every other panel row.
@@ -343,21 +357,40 @@ impl App {
                     egui::Stroke::new(2.0, rgb(t.accent)),
                 );
             }
-            // The add badge: an accent disc on the avatar's
-            // lower right, ringed in the panel color so it reads
-            // as sitting on the avatar, not beside it.
+            // The add badge: a near-white disc on the avatar's
+            // lower right with a dark plus, the native badge's
+            // measured colors (#FAFAFA disc, near-black glyph),
+            // ringed in the panel color so it reads as sitting
+            // on the avatar, not beside it.
             let badge_center = avatar_center + Vec2::new(17.0, 17.0);
             painter.circle_filled(badge_center, 10.0, rgb(t.bg_panel));
-            painter.circle_filled(badge_center, 8.5, rgb(t.accent));
+            painter.circle_filled(badge_center, 8.5, egui::Color32::from_rgb(250, 250, 250));
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::Plus,
                 badge_center,
                 crate::icons::SIZE_BADGE,
-                rgb(t.on_accent()),
-                rgb(t.accent),
+                egui::Color32::from_rgb(18, 18, 18),
+                egui::Color32::from_rgb(250, 250, 250),
             );
             let text_left = row.text_left();
+            // The Privacy pill at the row's right edge, the
+            // native list area's trailing control: a lock glyph
+            // and the Privacy label on a quiet filled pill,
+            // routing to the same Status privacy destination
+            // as the header kebab. Its width comes off the
+            // subtitle's ellipsis budget.
+            let pill_label = crate::i18n::t("updates.privacy_pill");
+            let pill_font = crate::theme::medium(13.0);
+            let pill_text_w = painter
+                .layout_no_wrap(pill_label.clone(), pill_font.clone(), rgb(t.text_primary))
+                .size()
+                .x;
+            let pill_w = 12.0 + 14.0 + 5.0 + pill_text_w + 12.0;
+            let pill_rect = egui::Rect::from_min_size(
+                Pos2::new(rect.right() - 8.0 - pill_w, rect.center().y - 14.0),
+                Vec2::new(pill_w, 28.0),
+            );
             painter.text(
                 Pos2::new(text_left, rect.top() + crate::widgets::TITLE_DY),
                 Align2::LEFT_CENTER,
@@ -369,7 +402,7 @@ impl App {
                 ui,
                 &self.my_status_subtitle(),
                 FontId::proportional(14.0),
-                (rect.right() - 8.0 - text_left).max(0.0),
+                (rect.right() - 16.0 - pill_w - text_left).max(0.0),
             );
             painter.text(
                 Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
@@ -378,14 +411,33 @@ impl App {
                 FontId::proportional(14.0),
                 rgb(t.text_secondary),
             );
+            painter.rect_filled(pill_rect, CornerRadius::same(14), rgb(t.bg_search));
+            crate::icons::draw(
+                painter,
+                crate::icons::Icon::Lock,
+                Pos2::new(pill_rect.left() + 19.0, pill_rect.center().y),
+                14.0,
+                rgb(t.text_primary),
+                rgb(t.bg_search),
+            );
+            painter.text(
+                Pos2::new(pill_rect.left() + 31.0, pill_rect.center().y),
+                Align2::LEFT_CENTER,
+                pill_label,
+                pill_font,
+                rgb(t.text_primary),
+            );
             let pointer_pos = resp.interact_pointer_pos();
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 if let Some(pos) = pointer_pos {
-                    // The badge zone always opens the composer;
-                    // the rest of the row opens the viewer, or
-                    // the composer when there is nothing of mine
-                    // to view yet.
-                    if pos.x < rect.left() + 64.0 || self.panels.updates.mine.is_empty() {
+                    // The pill is its own control inside the
+                    // row's bounds; the badge zone always opens
+                    // the composer; the rest of the row opens
+                    // the viewer, or the composer when there is
+                    // nothing of mine to view yet.
+                    if pill_rect.contains(pos) {
+                        open_privacy = true;
+                    } else if pos.x < rect.left() + 64.0 || self.panels.updates.mine.is_empty() {
                         open_composer = true;
                     } else {
                         open_mine = true;
@@ -399,6 +451,15 @@ impl App {
         }
         if open_mine {
             self.open_status_viewer(None, true, 0);
+        }
+        if open_privacy {
+            // The pill takes the header kebab's Status privacy
+            // route: the Settings privacy page, not the root.
+            self.shell.screen = crate::state::Screen::Settings;
+            self.settings.settings_tab = "Privacy & Security";
+            self.shell.settings_page_open = true;
+            self.shell.settings_dest_open = true;
+            self.shell.conversation_open = false;
         }
         ui.add_space(SP_3);
         // The feed, grouped by author. Recent holds the
@@ -506,6 +567,389 @@ impl App {
         }
     }
 
+    /// Applies a status create-menu pick: Text opens the
+    /// composer; Photos & videos runs the media picker and
+    /// opens the composer once a photo or video is staged,
+    /// or when the pick is refused, so the refusal renders.
+    pub(crate) fn open_status_create(&mut self, media: bool, composer: bool) {
+        if composer {
+            self.panels.updates.composer_open = true;
+            self.panels.updates.error = None;
+        }
+        if media {
+            // While a post is in flight the composer sits in
+            // its posting state; staging another file here
+            // would swap the media under that post, so the
+            // header pick waits for the post to settle (the
+            // composer's own pick is guarded the same way).
+            if !self.panels.updates.posting {
+                match self.pick_status_media() {
+                    StatusPickOutcome::Staged => {
+                        self.panels.updates.composer_open = true;
+                    }
+                    StatusPickOutcome::Refused => {
+                        // The refusal renders inside the
+                        // composer; open it with the error
+                        // intact instead of leaving the error
+                        // set where nothing paints it.
+                        self.panels.updates.composer_open = true;
+                    }
+                    StatusPickOutcome::Cancelled => {}
+                }
+            }
+        }
+    }
+
+    /// The portrait Updates surface's Status section: the
+    /// phone client's anatomy, a horizontal row of tall
+    /// cards under the section title. My own newest status
+    /// leads when I have one, then the Add status card,
+    /// then one card per author (unviewed first, then
+    /// viewed, then muted, newest first inside each class:
+    /// the feed's own grouping, laid out as cards).
+    /// `query` is the surface's one search text; authors
+    /// filter by name. With no feed the Add card stands
+    /// over the section's honest empty note.
+    pub(crate) fn updates_status_section_portrait(&mut self, ui: &mut egui::Ui, query: &str) {
+        let t = self.tokens();
+        self.prune_statuses();
+        ui.label(
+            RichText::new(crate::i18n::t("updates.title"))
+                .font(crate::theme::semibold(19.0))
+                .color(rgb(t.text_primary)),
+        );
+        ui.add_space(SP_2);
+        let rows = self.feed_rows();
+        let query = query.trim().to_lowercase();
+        let mut open: Option<(String, usize)> = None;
+        let mut mute_toggle: Option<String> = None;
+        let mut create_media = false;
+        let mut create_text = false;
+        egui::ScrollArea::horizontal()
+            .id_salt("updates_status_cards")
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = SP_2;
+                    if !self.panels.updates.mine.is_empty() && self.my_status_card(ui) {
+                        self.open_status_viewer(None, true, 0);
+                    }
+                    self.add_status_card(ui, &mut create_media, &mut create_text);
+                    let ordered = rows
+                        .iter()
+                        .filter(|r| !r.muted && r.unviewed > 0)
+                        .chain(rows.iter().filter(|r| !r.muted && r.unviewed == 0))
+                        .chain(rows.iter().filter(|r| r.muted));
+                    for row in ordered {
+                        if !query.is_empty() && !row.name.to_lowercase().contains(&query) {
+                            continue;
+                        }
+                        match self.status_card(ui, row) {
+                            FeedRowAction::Open => {
+                                open = Some((row.author_jid.clone(), row.open_index));
+                            }
+                            FeedRowAction::ToggleMute => {
+                                mute_toggle = Some(row.author_jid.clone());
+                            }
+                            FeedRowAction::None => {}
+                        }
+                    }
+                });
+            });
+        if rows.is_empty() {
+            ui.add_space(SP_2);
+            ui.label(
+                RichText::new(crate::i18n::t("updates.empty"))
+                    .size(13.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        }
+        self.open_status_create(create_media, create_text);
+        if let Some(author) = mute_toggle {
+            let muted = !self.panels.updates.status_muted.contains(&author);
+            self.set_status_muted(&author, muted);
+        }
+        if let Some((author, index)) = open {
+            self.open_status_viewer(Some(author), false, index);
+        }
+    }
+
+    /// One author card in the portrait Status row: the
+    /// author's newest status as the cover, the ringed
+    /// avatar near the top (the accent ring while anything
+    /// is unviewed, the faint ring once viewed, the feed
+    /// rows' split), and the author's name at the bottom.
+    /// Clicking opens the viewer at the row's open index;
+    /// the context menu carries the feed row's mute toggle.
+    fn status_card(&mut self, ui: &mut egui::Ui, row: &FeedRow) -> FeedRowAction {
+        let t = self.tokens();
+        let (rect, resp) = ui.allocate_exact_size(
+            Vec2::new(STATUS_CARD_W, STATUS_CARD_H),
+            Sense::click(),
+        );
+        let entry = self
+            .panels
+            .updates
+            .feed
+            .iter()
+            .filter(|e| e.status.author_jid == row.author_jid)
+            .max_by_key(|e| e.status.timestamp)
+            .cloned();
+        let dark_cover = match &entry {
+            Some(entry) => self.status_card_cover(ui, entry, rect),
+            None => {
+                ui.painter().rect_filled(
+                    rect,
+                    CornerRadius::same(STATUS_CARD_RADIUS as u8),
+                    rgb(t.bg_panel_alt),
+                );
+                false
+            }
+        };
+        let painter = ui.painter().with_clip_rect(rect);
+        let center = Pos2::new(rect.center().x, rect.top() + 44.0);
+        let ring = if row.unviewed > 0 && !row.muted {
+            rgb(t.accent)
+        } else {
+            rgb(t.text_faint)
+        };
+        painter.circle_stroke(center, STATUS_CARD_AVATAR_R + 3.0, egui::Stroke::new(2.5, ring));
+        crate::widgets::paint_avatar(
+            &painter,
+            center,
+            STATUS_CARD_AVATAR_R,
+            &row.name,
+            false,
+            (crate::live::jid_id(&row.author_jid) & 0xff) as u8,
+        );
+        let name_color = if dark_cover {
+            egui::Color32::WHITE
+        } else {
+            rgb(t.text_primary)
+        };
+        let galley = painter.layout(
+            row.name.clone(),
+            crate::theme::semibold(13.0),
+            name_color,
+            rect.width() - 16.0,
+        );
+        painter.galley(
+            Pos2::new(rect.left() + 8.0, rect.bottom() - 8.0 - galley.size().y),
+            galley,
+            name_color,
+        );
+        let mut action = FeedRowAction::None;
+        resp.context_menu(|ui| {
+            let label = crate::i18n::t(if row.muted {
+                "updates.unmute"
+            } else {
+                "updates.mute"
+            });
+            if ui.button(label).clicked() {
+                action = FeedRowAction::ToggleMute;
+                ui.close();
+            }
+        });
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            action = FeedRowAction::Open;
+        }
+        action
+    }
+
+    /// My own card in the portrait Status row: my newest
+    /// status as the cover, my avatar near the top, and the
+    /// My status label at the bottom. Returns whether the
+    /// card was clicked (the caller opens the viewer).
+    fn my_status_card(&mut self, ui: &mut egui::Ui) -> bool {
+        let t = self.tokens();
+        let (rect, resp) = ui.allocate_exact_size(
+            Vec2::new(STATUS_CARD_W, STATUS_CARD_H),
+            Sense::click(),
+        );
+        let entry = self.panels.updates.mine.last().cloned();
+        let dark_cover = match &entry {
+            Some(entry) => self.status_card_cover(ui, entry, rect),
+            None => {
+                ui.painter().rect_filled(
+                    rect,
+                    CornerRadius::same(STATUS_CARD_RADIUS as u8),
+                    rgb(t.bg_panel_alt),
+                );
+                false
+            }
+        };
+        let painter = ui.painter().with_clip_rect(rect);
+        let center = Pos2::new(rect.center().x, rect.top() + 44.0);
+        crate::profile::paint_my_avatar_disc(
+            &painter,
+            center,
+            STATUS_CARD_AVATAR_R,
+            &self.panels.my_profile,
+            t,
+        );
+        let label_color = if dark_cover {
+            egui::Color32::WHITE
+        } else {
+            rgb(t.text_primary)
+        };
+        let galley = painter.layout(
+            crate::i18n::t("updates.my_status"),
+            crate::theme::semibold(13.0),
+            label_color,
+            rect.width() - 16.0,
+        );
+        painter.galley(
+            Pos2::new(rect.left() + 8.0, rect.bottom() - 8.0 - galley.size().y),
+            galley,
+            label_color,
+        );
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+    }
+
+    /// The Add status card that leads the portrait Status
+    /// row: my avatar with the add badge (the My Status
+    /// row's badge construction) on the panel step, and the
+    /// Add status label at the bottom. The card opens the
+    /// shared create menu; the picks land in the flags.
+    fn add_status_card(&mut self, ui: &mut egui::Ui, media: &mut bool, composer: &mut bool) {
+        let t = self.tokens();
+        let (rect, resp) = ui.allocate_exact_size(
+            Vec2::new(STATUS_CARD_W, STATUS_CARD_H),
+            Sense::click(),
+        );
+        let painter = ui.painter();
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(STATUS_CARD_RADIUS as u8),
+            rgb(t.bg_panel_alt),
+        );
+        let center = Pos2::new(rect.center().x, rect.top() + 44.0);
+        crate::profile::paint_my_avatar_disc(
+            painter,
+            center,
+            STATUS_CARD_AVATAR_R,
+            &self.panels.my_profile,
+            t,
+        );
+        let badge_center = center + Vec2::new(15.0, 15.0);
+        painter.circle_filled(badge_center, 10.5, rgb(t.bg_panel));
+        painter.circle_filled(badge_center, 8.5, egui::Color32::from_rgb(250, 250, 250));
+        crate::icons::draw(
+            painter,
+            crate::icons::Icon::Plus,
+            badge_center,
+            11.0,
+            egui::Color32::from_rgb(18, 18, 18),
+            egui::Color32::from_rgb(250, 250, 250),
+        );
+        let galley = painter.layout(
+            crate::i18n::t("updates.add_status"),
+            crate::theme::semibold(13.0),
+            rgb(t.text_primary),
+            rect.width() - 16.0,
+        );
+        painter.galley(
+            Pos2::new(rect.left() + 8.0, rect.bottom() - 8.0 - galley.size().y),
+            galley,
+            rgb(t.text_primary),
+        );
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        status_create_menu(ui, t, &resp, media, composer);
+    }
+
+    /// Paints one status card's cover into `rect` and
+    /// reports whether the cover is dark (a photo, a video
+    /// frame, or a coloured text background), which decides
+    /// the label colour over it. A media status whose bytes
+    /// have not landed gets the plain panel step: there is
+    /// no stock imagery to invent a cover from.
+    fn status_card_cover(
+        &mut self,
+        ui: &mut egui::Ui,
+        entry: &StatusEntry,
+        rect: egui::Rect,
+    ) -> bool {
+        let t = self.tokens();
+        let status = &entry.status;
+        if let Some(tex) = self.status_cover_texture(ui, entry) {
+            let painter = ui.painter();
+            paint_cover_image(ui, &tex, rect);
+            paint_card_scrim(&painter, rect);
+            return true;
+        }
+        if status.kind == backend::LiveMessageKind::Text {
+            let argb = status.background_argb.unwrap_or(TEXT_STATUS_BACKGROUND_ARGB);
+            let painter = ui.painter().with_clip_rect(rect);
+            painter.rect_filled(
+                rect,
+                CornerRadius::same(STATUS_CARD_RADIUS as u8),
+                argb_color(argb),
+            );
+            if !status.body.is_empty() {
+                let galley = painter.layout(
+                    status.body.clone(),
+                    crate::theme::medium(13.0),
+                    egui::Color32::WHITE,
+                    rect.width() - 20.0,
+                );
+                let pos = Pos2::new(
+                    rect.center().x - galley.size().x / 2.0,
+                    rect.center().y - galley.size().y / 2.0 + 18.0,
+                );
+                painter.galley(pos, galley, egui::Color32::WHITE);
+            }
+            paint_card_scrim(&painter, rect);
+            return true;
+        }
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(STATUS_CARD_RADIUS as u8),
+            rgb(t.bg_panel_alt),
+        );
+        false
+    }
+
+    /// The cover texture for one status: the decoded photo
+    /// or video frame the status itself carries (its full
+    /// media bytes when they are already local, else the
+    /// embedded thumbnail), decoded into the shared texture
+    /// map under the viewer's own id so either surface
+    /// reuses it. A photo status with no bytes yet kicks
+    /// the same fetch opening the viewer would, so the
+    /// cover lands when the download does.
+    fn status_cover_texture(
+        &mut self,
+        ui: &egui::Ui,
+        entry: &StatusEntry,
+    ) -> Option<egui::TextureHandle> {
+        let status = &entry.status;
+        let vid = crate::live::message_id(crate::live::STATUS_BROADCAST_JID, &status.id);
+        if let Some(tex) = self.media.textures.get(&vid) {
+            return Some(tex.clone());
+        }
+        let bytes = entry
+            .local_bytes
+            .as_deref()
+            .or_else(|| status.photo_thumbnail.as_deref())
+            .or_else(|| status.video_thumbnail.as_deref());
+        if let Some(bytes) = bytes {
+            if let Some(tex) = crate::media::decode_photo(ui.ctx(), bytes) {
+                self.media.textures.insert(vid, tex.clone());
+                return Some(tex);
+            }
+        }
+        if matches!(
+            status.kind,
+            backend::LiveMessageKind::Media {
+                media: backend::MediaKind::Photo,
+                ..
+            }
+        ) {
+            self.ensure_status_photo_fetch(status);
+        }
+        None
+    }
+
     /// Mutes or unmutes one status author. In a live session
     /// the account-level app-state action goes through the
     /// backend first, so the mute syncs to the user's other
@@ -570,11 +1014,11 @@ impl App {
                 egui::Stroke::new(2.0, rgb(t.accent)),
             );
         }
-        crate::widgets::paint_avatar(
+        crate::widgets::paint_person_avatar(
             painter,
             avatar_center,
             crate::widgets::AVATAR_R,
-            false,
+            &row.name,
             (crate::live::jid_id(&row.author_jid) & 0xff) as u8,
         );
         let text_left = lrow.text_left();
@@ -893,6 +1337,56 @@ fn status_age_label(now: i64, ts: i64) -> String {
     } else {
         crate::live::fmt_time(ts)
     }
+}
+
+/// Paints `tex` into `rect` covering it (centre-cropped)
+/// with the status card's rounded corners, through the
+/// image painter's own cover fit.
+fn paint_cover_image(ui: &egui::Ui, tex: &egui::TextureHandle, rect: egui::Rect) {
+    let size = tex.size_vec2();
+    if size.x <= 0.0 || size.y <= 0.0 {
+        return;
+    }
+    egui::Image::new((tex.id(), size))
+        .uv(cover_uv(size.x / size.y, rect.width() / rect.height()))
+        .corner_radius(CornerRadius::same(STATUS_CARD_RADIUS as u8))
+        .paint_at(ui, rect);
+}
+
+/// The cover-fit UV rect: the centred sub-rectangle of a
+/// texture with aspect `aspect` (width over height) that
+/// fills a target of aspect `target` without distortion.
+fn cover_uv(aspect: f32, target: f32) -> egui::Rect {
+    if aspect > target {
+        let w = target / aspect;
+        egui::Rect::from_min_max(
+            Pos2::new((1.0 - w) / 2.0, 0.0),
+            Pos2::new((1.0 + w) / 2.0, 1.0),
+        )
+    } else {
+        let h = aspect / target;
+        egui::Rect::from_min_max(
+            Pos2::new(0.0, (1.0 - h) / 2.0),
+            Pos2::new(1.0, (1.0 + h) / 2.0),
+        )
+    }
+}
+
+/// The status card's bottom scrim: the flat translucent
+/// strip the poster's name rests on over a photo or
+/// coloured cover.
+fn paint_card_scrim(painter: &egui::Painter, rect: egui::Rect) {
+    let strip = egui::Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 46.0), rect.max);
+    painter.rect_filled(
+        strip,
+        CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: STATUS_CARD_RADIUS as u8,
+            se: STATUS_CARD_RADIUS as u8,
+        },
+        egui::Color32::from_black_alpha(110),
+    );
 }
 
 /// The egui color of a status's wire background (an ARGB
@@ -1454,9 +1948,14 @@ impl App {
         };
         let status = entry.status.clone();
         let text = viewer.reply.trim().to_owned();
-        if text.is_empty() || status.from_me || self.session.live.is_none() {
+        if text.is_empty() || status.from_me {
             return;
         }
+        // Demo mode lands the same local echo with nothing
+        // dispatched, like every other demo send; the early
+        // return this replaces swallowed the typed reply
+        // whole, with no echo, no save, and no explanation.
+        let live = self.session.live.is_some();
         let quoted = backend::QuotedRef {
             message_id: status.id.clone(),
             sender_jid: Some(status.author_jid.clone()),
@@ -1464,13 +1963,14 @@ impl App {
             remote_jid: Some(crate::live::STATUS_BROADCAST_JID.to_owned()),
         };
         let proto_id = backend::mint_message_id();
-        let dispatched = self.send_backend_outcome(backend::BackendCommand::SendText {
-            chat_jid: status.author_jid.clone(),
-            send_id: Some(proto_id.clone()),
-            body: text.clone(),
-            quoted: Some(quoted),
-            ephemeral_secs: 0,
-        });
+        let dispatched = live
+            && self.send_backend_outcome(backend::BackendCommand::SendText {
+                chat_jid: status.author_jid.clone(),
+                send_id: Some(proto_id.clone()),
+                body: text.clone(),
+                quoted: Some(quoted),
+                ephemeral_secs: 0,
+            });
         // The local echo, the composer's own pattern: a Sending
         // message in the author's conversation, filed under the
         // protocol ID minted here and archived at once, so a
@@ -1480,15 +1980,78 @@ impl App {
         self.conversation.sent_counter += 1;
         let echo_id = crate::live::message_id(&status.author_jid, &proto_id);
         let mut echo = core::model::Message::mine(echo_id, text.clone(), "\u{2026}");
-        echo.delivery = Some(if dispatched {
-            core::model::Delivery::Sending
+        // A live echo wears its dispatch state; a demo echo
+        // wears the demo composer's settled state and the
+        // demo clock's stamp.
+        if live {
+            echo.delivery = Some(if dispatched {
+                core::model::Delivery::Sending
+            } else {
+                core::model::Delivery::Failed
+            });
         } else {
-            core::model::Delivery::Failed
-        });
+            echo.delivery = Some(core::model::Delivery::Delivered);
+            echo.time = self.demo_send_stamp().0;
+        }
         echo.quoted_sender = status.author_name.clone();
         echo.quoted_body = Some(status.body.chars().take(200).collect());
-        self.session.protocol_ids.insert(echo_id, proto_id.clone());
-        self.push_local_message(chat_id, now, echo);
+        if live {
+            self.session.protocol_ids.insert(echo_id, proto_id.clone());
+        }
+        if live {
+            self.push_local_message(chat_id, now, echo);
+        } else {
+            // The demo landing, the demo composer's own
+            // pattern: the echo joins the author's stored
+            // messages (the sync below rebuilds the open
+            // conversation from that store when it is this
+            // chat). A status author with no chat yet gains
+            // the direct chat a reply starts, the way the
+            // real client opens one.
+            match self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
+                Some(chat) => {
+                    chat.messages.push(echo);
+                    chat.sync_preview_from_last();
+                }
+                None => {
+                    let title = status
+                        .author_name
+                        .clone()
+                        .filter(|name| !name.trim().is_empty())
+                        .unwrap_or_else(|| {
+                            status.author_jid.split('@').next().unwrap_or_default().to_owned()
+                        });
+                    let mut chat = core::model::Chat {
+                        id: chat_id,
+                        kind: core::model::ChatKind::Dm,
+                        title,
+                        subtitle: String::new(),
+                        preview: String::new(),
+                        preview_sender: None,
+                        preview_mine: false,
+                        preview_delivery: None,
+                        preview_media: None,
+                        time: String::new(),
+                        unread: 0,
+                        mentions: 0,
+                        pinned: false,
+                        muted: false,
+                        mute_until: 0,
+                        favorite: false,
+                        avatar_seed: (chat_id.wrapping_mul(53) % 251) as u8,
+                        verified: false,
+                        meta_ai: false,
+                        community: None,
+                        archived: false,
+                        locked: false,
+                        ephemeral_secs: 0,
+                        messages: vec![echo],
+                    };
+                    chat.sync_preview_from_last();
+                    self.chatlist.chats.push(chat);
+                }
+            }
+        }
         if let Some(session) = &mut self.session.live {
             if let Some(store) = &session.store {
                 let mut archived = backend::LiveMessage::text(
@@ -1530,24 +2093,30 @@ impl App {
     /// The reaction targets the status under the broadcast,
     /// with the author as its sender.
     pub(crate) fn react_to_status(&mut self, status: &backend::LiveStatus, emoji: &str) {
-        if status.from_me || self.session.live.is_none() {
+        if status.from_me {
             return;
         }
         let previous = status.my_reaction.clone();
         let next = if previous.as_deref() == Some(emoji) { "" } else { emoji };
-        // Dispatch first: the optimistic write
-        // and its rollback snapshot land only once the
-        // command has left.
-        if !self.send_backend_outcome(backend::BackendCommand::React {
-            chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
-            message_id: status.id.clone(),
-            sender_jid: Some(status.author_jid.clone()),
-            from_me: false,
-            emoji: next.to_owned(),
-        }) {
-            return;
+        if self.session.live.is_some() {
+            // Dispatch first: the optimistic write
+            // and its rollback snapshot land only once the
+            // command has left.
+            if !self.send_backend_outcome(backend::BackendCommand::React {
+                chat_jid: crate::live::STATUS_BROADCAST_JID.to_owned(),
+                message_id: status.id.clone(),
+                sender_jid: Some(status.author_jid.clone()),
+                from_me: false,
+                emoji: next.to_owned(),
+            }) {
+                return;
+            }
+            self.panels.updates.reaction_pending.insert(status.id.clone(), previous);
         }
-        self.panels.updates.reaction_pending.insert(status.id.clone(), previous);
+        // In demo mode the write below is the whole action:
+        // the reaction lands on the local status, like a
+        // demo post. The early return this replaces made the
+        // viewer's emoji row inert without a session.
         if let Some(entry) = self.find_status_mut(status.id.as_str()) {
             entry.status.my_reaction = if next.is_empty() { None } else { Some(next.to_owned()) };
         }
@@ -1641,7 +2210,7 @@ impl App {
     /// video's duration probed with the app's demuxer. A file
     /// that is neither photo nor video, or cannot be read, is
     /// refused in the composer, named and with the reason.
-    pub(crate) fn pick_status_media(&mut self) {
+    pub(crate) fn pick_status_media(&mut self) -> StatusPickOutcome {
         let Some(path) = rfd::FileDialog::new()
             .add_filter(
                 crate::i18n::t("attach.filter_media").as_str(),
@@ -1649,7 +2218,7 @@ impl App {
             )
             .pick_file()
         else {
-            return;
+            return StatusPickOutcome::Cancelled;
         };
         let name = path
             .file_name()
@@ -1665,13 +2234,13 @@ impl App {
         };
         let Some(kind) = kind else {
             self.panels.updates.error = Some(crate::i18n::t("updates.media_kind_error"));
-            return;
+            return StatusPickOutcome::Refused;
         };
         let data = match std::fs::read(&path) {
             Ok(data) if !data.is_empty() => data,
             _ => {
                 self.panels.updates.error = Some(crate::i18n::t("updates.media_read_error"));
-                return;
+                return StatusPickOutcome::Refused;
             }
         };
         let mime = match kind {
@@ -1692,6 +2261,7 @@ impl App {
         self.panels.updates.error = None;
         self.panels.updates.staged =
             Some(StagedStatusMedia { kind, name, data, mime, thumbnail, seconds });
+        StatusPickOutcome::Staged
     }
 
     /// The status composer modal: the house centered-modal
@@ -2055,6 +2625,14 @@ impl App {
                 // post's age, and the close control.
                 let avatar_center =
                     Pos2::new(header_rect.left() + 20.0, header_rect.center().y + 4.0);
+                let name = if viewer.mine {
+                    crate::i18n::t("updates.my_status")
+                } else {
+                    status
+                        .author_name
+                        .clone()
+                        .unwrap_or_else(|| crate::live::fallback_person_label(&status.author_jid))
+                };
                 if viewer.mine {
                     crate::profile::paint_my_avatar_disc(
                         &painter,
@@ -2064,22 +2642,14 @@ impl App {
                         self.tokens(),
                     );
                 } else {
-                    crate::widgets::paint_avatar(
+                    crate::widgets::paint_person_avatar(
                         &painter,
                         avatar_center,
                         18.0,
-                        false,
+                        &name,
                         (crate::live::jid_id(&status.author_jid) & 0xff) as u8,
                     );
                 }
-                let name = if viewer.mine {
-                    crate::i18n::t("updates.my_status")
-                } else {
-                    status
-                        .author_name
-                        .clone()
-                        .unwrap_or_else(|| crate::live::fallback_person_label(&status.author_jid))
-                };
                 painter.text(
                     Pos2::new(header_rect.left() + 48.0, header_rect.center().y - 4.0),
                     Align2::LEFT_CENTER,
@@ -2843,6 +3413,58 @@ mod tests {
         assert!(app.panels.updates.composer_open);
     }
 
+    /// The viewer's reply in demo mode lands as a local echo
+    /// in the author's chat: the regression test for the
+    /// send that used to return early without a session and
+    /// swallow the typed text whole.
+    #[test]
+    fn demo_status_reply_lands_in_the_authors_chat() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.apply_status_received(status("s1", SARAH, "Sarah", "hello status", 1_000, false));
+        app.open_status_viewer(Some(SARAH.to_owned()), false, 0);
+        app.panels.updates.viewer.as_mut().unwrap().reply = "  nice one  ".to_owned();
+        app.send_status_reply();
+        assert!(
+            app.panels.updates.viewer.as_ref().unwrap().reply.is_empty(),
+            "the reply field clears once the reply lands"
+        );
+        let chat_id = crate::live::jid_id(SARAH);
+        let chat = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == chat_id)
+            .expect("the reply opens the author's direct chat");
+        let echo = chat.messages.last().expect("the echo landed in the chat");
+        assert_eq!(echo.body, "nice one");
+        assert_eq!(echo.quoted_body.as_deref(), Some("hello status"));
+    }
+
+    /// A demo-mode reaction lands on the local status and a
+    /// second tap of the same emoji takes it back: the
+    /// regression test for the emoji row that was inert
+    /// without a session.
+    #[test]
+    fn demo_status_reaction_lands_on_the_status() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.apply_status_received(status("s1", SARAH, "Sarah", "hello status", 1_000, false));
+        let shown = app.panels.updates.feed[0].status.clone();
+        app.react_to_status(&shown, "\u{2764}");
+        assert_eq!(
+            app.panels.updates.feed[0].status.my_reaction.as_deref(),
+            Some("\u{2764}"),
+            "the reaction lands on the local status"
+        );
+        let shown = app.panels.updates.feed[0].status.clone();
+        app.react_to_status(&shown, "\u{2764}");
+        assert_eq!(
+            app.panels.updates.feed[0].status.my_reaction, None,
+            "the same emoji again removes it"
+        );
+    }
+
     #[test]
     fn previews_and_age_labels_read_like_the_reference() {
         let photo = status("p1", SARAH, "Sarah", "", 1_000, false);
@@ -2908,5 +3530,156 @@ mod tests {
         app.panels.updates.composer_open = true;
         app.panels.updates.draft = "draft".to_owned();
         drive(&mut app, &mut time);
+    }
+
+    /// Every text a frame painted, recursively: the
+    /// portrait composition tests read the surface by what
+    /// is actually on it.
+    fn painted_texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
+        fn collect(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        collect(shape, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for shape in shapes {
+            collect(&shape.shape, &mut out);
+        }
+        out
+    }
+
+    /// Drives the portrait Updates surface at phone size
+    /// and returns the texts the frame painted.
+    fn drive_portrait(ctx: &egui::Context, app: &mut App) -> Vec<String> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(450.0, 800.0))),
+            time: Some(1.0),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("portrait_updates_test_root"),
+                egui::UiBuilder::new()
+                    .max_rect(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(450.0, 800.0))),
+            );
+            app.draw_updates(&mut root);
+        });
+        // The headless frame's texture deltas (the font
+        // atlas on a fresh context) have no renderer to
+        // apply them; clear them, as the other frame
+        // drivers do, so the drop does not panic.
+        out.textures_delta.clear();
+        painted_texts(&out.shapes)
+    }
+
+    /// The portrait Updates surface composes the phone
+    /// anatomy: the surface title, the Add status card
+    /// leading the card row, the author cards, and the
+    /// channels under their own section title, with no
+    /// search field anywhere while the search state is
+    /// closed.
+    #[test]
+    fn portrait_updates_surface_composes_cards() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.shell.single_pane = true;
+        app.shell.portrait = true;
+        app.apply_status_received(status(
+            "s1",
+            SARAH,
+            "Sarah",
+            "hello status",
+            1_700_000_000,
+            false,
+        ));
+        let texts = drive_portrait(&ctx, &mut app);
+        assert!(texts.iter().any(|x| x == "Updates"), "surface title: {texts:?}");
+        assert!(texts.iter().any(|x| x == "Add status"), "add card: {texts:?}");
+        assert!(texts.iter().any(|x| x == "Sarah"), "author card: {texts:?}");
+        assert!(texts.iter().any(|x| x == "Channels"), "channels section: {texts:?}");
+        assert!(
+            !texts.iter().any(|x| x.contains("Search...")),
+            "no search field while closed: {texts:?}"
+        );
+    }
+
+    /// A text status's card cover is the status's own
+    /// background colour at card size: the cover is the
+    /// status itself, never stock imagery.
+    #[test]
+    fn portrait_status_card_cover_is_the_status_colour() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.shell.single_pane = true;
+        app.shell.portrait = true;
+        app.apply_status_received(status(
+            "s1",
+            SARAH,
+            "Sarah",
+            "hello status",
+            1_700_000_000,
+            false,
+        ));
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(450.0, 800.0))),
+            time: Some(1.0),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("portrait_updates_cover_test_root"),
+                egui::UiBuilder::new()
+                    .max_rect(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(450.0, 800.0))),
+            );
+            app.draw_updates(&mut root);
+        });
+        out.textures_delta.clear();
+        let cover = egui::Color32::from_rgb(0x00, 0xA8, 0x84);
+        let found = out.shapes.iter().any(|s| match &s.shape {
+            egui::Shape::Rect(r) => {
+                r.fill == cover
+                    && (r.rect.width() - super::STATUS_CARD_W).abs() < 0.5
+                    && (r.rect.height() - super::STATUS_CARD_H).abs() < 0.5
+            }
+            _ => false,
+        });
+        assert!(found, "the text status paints its colour as a card cover");
+    }
+
+    /// The portrait surface's one search filters both
+    /// sections: status authors by name and channel rows
+    /// by title, from the one field (its hint paints once
+    /// while the field is empty).
+    #[test]
+    fn portrait_updates_search_filters_both_sections() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.shell.single_pane = true;
+        app.shell.portrait = true;
+        app.apply_status_received(status("s1", SARAH, "Sarah", "hello", 1_700_000_000, false));
+        app.apply_status_received(status("e1", EMMA, "Emma", "hi", 1_700_000_100, false));
+        app.panels.updates.portrait_search_open = true;
+        let texts = drive_portrait(&ctx, &mut app);
+        assert_eq!(
+            texts.iter().filter(|x| x.contains("Search...")).count(),
+            1,
+            "exactly one search field on the surface: {texts:?}"
+        );
+        app.panels.updates.portrait_search = "sarah".to_owned();
+        let texts = drive_portrait(&ctx, &mut app);
+        assert!(texts.iter().any(|x| x == "Sarah"), "match stays: {texts:?}");
+        assert!(!texts.iter().any(|x| x == "Emma"), "non-match filtered: {texts:?}");
+        assert!(
+            !texts.iter().any(|x| x == "City News Daily"),
+            "channels filter by the same field: {texts:?}"
+        );
     }
 }

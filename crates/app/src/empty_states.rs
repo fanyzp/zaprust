@@ -5,8 +5,9 @@
 //! The native Windows client gives every rail destination its
 //! own right-side empty state instead of one generic placeholder:
 //! Chats carries a row of shortcut circles, Calls three large
-//! tiles, Status and Channels a pictogram with two shortcut
-//! circles, and Communities a pictogram with no actions at all.
+//! tiles, Status a pictogram with two shortcut circles, and
+//! Channels and Communities a pictogram with no actions at
+//! all.
 //! The Chats circles are Send document, Add contact and Invite
 //! friends; the native fourth circle (Ask Meta AI) is skipped
 //! by the owner's ruling. Invite friends copies the account's
@@ -58,8 +59,6 @@ enum EmptyAction {
     TextStatus,
     /// Open the system picker for a photo or video status.
     MediaStatus,
-    /// Open the Channels panel's find-by-link form.
-    ExploreChannels,
 }
 
 /// The bare pictogram a destination's empty state carries,
@@ -74,6 +73,12 @@ pub(crate) enum Pictogram {
     Status,
     Channels,
     Communities,
+    /// The Communities panel's empty-state illustration: the
+    /// pictorial artwork (pale card, pencil, bottle, people
+    /// doodle) extracted from the owner's native reference
+    /// screenshot, the panel background turned into alpha like
+    /// the destination pictograms above.
+    CommunitiesIntro,
 }
 
 impl Pictogram {
@@ -83,6 +88,9 @@ impl Pictogram {
             Self::Status => include_bytes!("../assets/empty-states/status.png"),
             Self::Channels => include_bytes!("../assets/empty-states/channels.png"),
             Self::Communities => include_bytes!("../assets/empty-states/communities.png"),
+            Self::CommunitiesIntro => {
+                include_bytes!("../assets/empty-states/communities-intro.png")
+            }
         }
     }
 
@@ -92,16 +100,18 @@ impl Pictogram {
             Self::Status => "empty-pictogram-status",
             Self::Channels => "empty-pictogram-channels",
             Self::Communities => "empty-pictogram-communities",
+            Self::CommunitiesIntro => "empty-pictogram-communities-intro",
         }
     }
 
     /// The on-screen size in points: the size the pictogram
     /// measures in the native screenshots.
-    fn display_size(self) -> Vec2 {
+    pub(crate) fn display_size(self) -> Vec2 {
         match self {
             Self::Status => Vec2::new(83.0, 78.0),
             Self::Channels => Vec2::new(83.0, 83.0),
             Self::Communities => Vec2::new(96.0, 64.0),
+            Self::CommunitiesIntro => Vec2::new(168.0, 156.0),
         }
     }
 }
@@ -115,13 +125,14 @@ pub(crate) fn pictogram_texture(
     pictogram: Pictogram,
 ) -> Option<egui::TextureId> {
     thread_local! {
-        static CACHE: std::cell::RefCell<[Option<Option<egui::TextureHandle>>; 3]> =
-            const { std::cell::RefCell::new([None, None, None]) };
+        static CACHE: std::cell::RefCell<[Option<Option<egui::TextureHandle>>; 4]> =
+            const { std::cell::RefCell::new([None, None, None, None]) };
     }
     let idx = match pictogram {
         Pictogram::Status => 0,
         Pictogram::Channels => 1,
         Pictogram::Communities => 2,
+        Pictogram::CommunitiesIntro => 3,
     };
     CACHE.with(|cell| {
         let mut slots = cell.borrow_mut();
@@ -516,49 +527,17 @@ impl App {
                         }
                     }
                     Screen::Updates => {
-                        if shortcut_circle(
-                            ui,
-                            t,
-                            "status_text",
-                            crate::icons::Icon::Edit,
-                            &crate::i18n::t("empty.status_text"),
-                            cx - 64.0,
-                            y,
-                        ) {
-                            action = Some(EmptyAction::TextStatus);
-                        }
-                        if shortcut_circle(
-                            ui,
-                            t,
-                            "status_media",
-                            crate::icons::Icon::PhotoCamera,
-                            &crate::i18n::t("empty.status_media"),
-                            cx + 64.0,
-                            y,
-                        ) {
-                            action = Some(EmptyAction::MediaStatus);
-                        }
+                        // No actions: the native Status empty
+                        // state is the pictogram, heading and
+                        // line alone. Creation lives in the
+                        // Status panel header's plus menu.
                     }
-                    Screen::Channels => {
-                        // One circle only: native's Find
-                        // channels state carries Explore
-                        // alone, centred. Creation lives in
-                        // the Channels panel header, not here.
-                        if shortcut_circle(
-                            ui,
-                            t,
-                            "channels_explore",
-                            crate::icons::Icon::GridView,
-                            &crate::i18n::t("empty.channels_explore"),
-                            cx,
-                            y,
-                        ) {
-                            action = Some(EmptyAction::ExploreChannels);
-                        }
-                    }
-                    Screen::Communities => {
-                        // No actions: the native Communities empty
-                        // state carries none.
+                    Screen::Channels | Screen::Communities => {
+                        // No actions: the native Channels and
+                        // Communities empty states carry none
+                        // (channel discovery lives in the
+                        // Channels panel's own block and its
+                        // Find page, not on this pane).
                     }
                     _ => {
                         // Chats (and the filtered chat-list modes):
@@ -652,10 +631,6 @@ impl App {
             }
             Some(EmptyAction::MediaStatus) => {
                 self.pick_status_media();
-            }
-            Some(EmptyAction::ExploreChannels) => {
-                self.panels.channel_find_open = true;
-                self.panels.channel_create_open = false;
             }
             None => {}
         }

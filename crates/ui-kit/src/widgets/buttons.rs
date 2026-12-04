@@ -43,6 +43,18 @@ pub fn green_circle_button(
 /// hairline ring and the plus glyph in the primary tone.
 /// Returns true on click.
 pub fn outline_plus_circle(ui: &mut egui::Ui, t: Tokens, key: &'static str, tooltip: &str) -> bool {
+    outline_plus_circle_response(ui, t, key, tooltip).clicked()
+}
+
+/// The outline plus circle with its response exposed, for
+/// headers whose plus carries a popup menu (the Status
+/// header's create menu).
+pub fn outline_plus_circle_response(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    key: &'static str,
+    tooltip: &str,
+) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("outline_plus", key), resp.hovered());
     let base = core::theme::mix(t.bg_search, core::theme::hover_step(t.bg_search), hov);
@@ -56,7 +68,7 @@ pub fn outline_plus_circle(ui: &mut egui::Ui, t: Tokens, key: &'static str, tool
         rgb(t.text_primary),
         rgb(base),
     );
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip).clicked()
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip)
 }
 
 /// The panel header's kebab: the shared icon button at header
@@ -189,7 +201,20 @@ fn button_impl(
         0.0
     };
     let cur = core::theme::mix(core::theme::mix(fill, hovered, hov), active, press);
-    let scale = 1.0 - (1.0 - crate::motion::PRESS_SCALE) * press;
+    // The scale runs on WDS's press motion (its own curve and
+    // the medium press scale), not the wash's factor: WDS
+    // animates a pressed control's transform separately from
+    // its color.
+    let press_scale = if enabled {
+        crate::anim::press_scale_factor(
+            ui,
+            ("button", label, kind_key),
+            response.is_pointer_button_down_on(),
+        )
+    } else {
+        0.0
+    };
+    let scale = 1.0 - (1.0 - crate::motion::PRESS_SCALE) * press_scale;
     let prect = egui::Rect::from_center_size(rect.center(), rect.size() * scale);
     let radius = CornerRadius::same((prect.height() / 2.0).round() as u8);
     let painter = ui.painter();
@@ -302,22 +327,26 @@ pub fn paint_mention_badge(painter: &egui::Painter, center: Pos2, t: Tokens) {
 /// pulled left by however much its width overflows the rail,
 /// so its right edge stops 2 px short of the rail's right edge
 /// instead of painting past it. A one-digit pill (20 px wide)
-/// never moves; a "2K+" pill is about 33 px wide, wider than
-/// the anchor's slack in the 76 px rail, and used to cross the
-/// edge, where the list panel painted over the overflow and
-/// the count read as cropped.
+/// never moves; a "2K+" pill is about 33 px wide and ends
+/// about half a px inside the limit in the 64 px rail; a
+/// wider pill still crosses it and is pulled in. Before the
+/// pull existed the overflow painted past the edge, where
+/// the list panel painted over it and the count read as
+/// cropped.
 pub fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32) -> Pos2 {
     let anchored = button.right_top() + Vec2::new(-7.0, 7.0);
     let max_x = rail_right - 2.0 - size.x / 2.0;
     Pos2::new(anchored.x.min(max_x), anchored.y)
 }
 
-/// A navigation rail button: icon in a 46 px square with the
+/// A navigation rail button: icon in a 40 px square with the
 /// reference client's selected treatment (a filled circle
-/// behind the icon), plus the one badge language every surface
-/// shares: a numeric count pill at the top-right anchor when
-/// `badge_count > 0`, a plain accent dot at the same anchor
-/// when `dot` is set, and no marker at all otherwise.
+/// behind the icon: the native client's selected disc,
+/// measured at 40 points in its 64 point rail), plus the one
+/// badge language every surface shares: a numeric count pill
+/// at the top-right anchor when `badge_count > 0`, a plain
+/// accent dot at the same anchor when `dot` is set, and no
+/// marker at all otherwise.
 pub fn rail_button(
     ui: &mut egui::Ui,
     icon: crate::icons::Icon,
@@ -327,7 +356,7 @@ pub fn rail_button(
     dot: bool,
     t: Tokens,
 ) -> bool {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(46.0, 46.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(40.0, 40.0), Sense::click());
     let accent = rgb(t.accent);
     // The background actually behind the glyph, handed to the
     // icon painter so knocked-out details (the chats bubble's
@@ -344,7 +373,7 @@ pub fn rail_button(
         // text tone, as the reference's does.
         let fill = core::theme::mix(t.bg_search, t.text_primary, 0.03);
         glyph_bg = rgb(fill);
-        ui.painter().circle_filled(rect.center(), 23.0, rgb(fill));
+        ui.painter().circle_filled(rect.center(), 20.0, rgb(fill));
     } else {
         // Unselected hover and pressed washes run through the
         // shared factors, crossfading on HOVER and PRESS like
@@ -399,7 +428,7 @@ pub fn rail_button(
     if badge_count > 0 {
         // A count badge at the button's top-right, painted by
         // the shared badge component, anchored to sit on the
-        // 46 px rail button.
+        // 40 px rail button.
         let label = core::filter::format_count(u64::from(badge_count));
         let size = badge_size(ui, &label, 1.0);
         let center = rail_badge_center(rect, size, ui.max_rect().right());
@@ -586,39 +615,39 @@ mod tests {
     /// the app crate): the badge geometry takes the width as a
     /// parameter, and this test pins the fit against the production
     /// rail. Kept as a literal so ui-kit never reaches into app state.
-    const RAIL_WIDTH: f32 = 76.0;
+    const RAIL_WIDTH: f32 = 64.0;
     use std::cell::RefCell;
 
     /// The rail geometry the badge math is stated against: a
-    /// 46 px button centred in the 76 px rail, so its rect
-    /// starts 15 px in from the rail's left edge.
+    /// 40 px button centred in the 64 px rail, so its rect
+    /// starts 12 px in from the rail's left edge.
     fn rail_button_rect() -> egui::Rect {
-        egui::Rect::from_min_size(Pos2::new(15.0, 14.0), Vec2::splat(46.0))
+        egui::Rect::from_min_size(Pos2::new(12.0, 14.0), Vec2::splat(40.0))
     }
 
     #[test]
     fn rail_badge_center_keeps_a_one_digit_pill_on_the_anchor() {
         // The historical anchor: 7 px in from the button's
-        // top-right corner. A 20 px pill ends at 64, inside the
+        // top-right corner. A 20 px pill ends at 55, inside the
         // rail, so the clamp must not move it at all.
-        let center = rail_badge_center(rail_button_rect(), Vec2::new(20.0, 20.0), 76.0);
-        assert_eq!(center, Pos2::new(54.0, 21.0));
+        let center = rail_badge_center(rail_button_rect(), Vec2::new(20.0, 20.0), 64.0);
+        assert_eq!(center, Pos2::new(45.0, 21.0));
     }
 
     #[test]
     fn rail_badge_center_pulls_a_wide_pill_inside_the_rail() {
         for width in [25.0, 33.0, 40.0, 52.0] {
             let size = Vec2::new(width, BADGE_HEIGHT);
-            let center = rail_badge_center(rail_button_rect(), size, 76.0);
+            let center = rail_badge_center(rail_button_rect(), size, 64.0);
             assert!(
-                center.x + size.x / 2.0 <= 74.0 + f32::EPSILON,
+                center.x + size.x / 2.0 <= 62.0 + f32::EPSILON,
                 "a {width} px pill ends at {}",
                 center.x + size.x / 2.0
             );
         }
-        // The "2K+" case at its measured width: pulled left
-        // from the 46 px anchor so the pill ends exactly at
-        // the 2 px inset.
+        // The "2K+" case at its measured width, against a
+        // narrower 60 px rail: pulled left from the 45 px
+        // anchor so the pill ends exactly at the 2 px inset.
         let center = rail_badge_center(rail_button_rect(), Vec2::new(33.0, BADGE_HEIGHT), 60.0);
         assert!((center.x - 41.5).abs() < f32::EPSILON);
     }

@@ -13,6 +13,11 @@ pub(super) struct MeasureOut {
     pub(super) content_w: f32,
     pub(super) kind_h: f32,
     pub(super) media_caption: Option<(String, bool)>,
+    /// The last body row's width when the body was measured
+    /// by the math layout (which produces rows, not a galley):
+    /// the entry's inline-meta decision reads it in place of
+    /// the body galley's last row.
+    pub(super) body_last_line_w: Option<f32>,
 }
 
 pub(super) fn measure_kind(
@@ -41,6 +46,7 @@ pub(super) fn measure_kind(
     // settled once `inner_w` exists (see the fix-up after the
     // match). The bool is `is_video` (the tile's aspect source).
     let mut media_caption: Option<(String, bool)> = None;
+    let mut body_last_line_w: Option<f32> = None;
     match &msg.kind {
         MessageKind::Unavailable => {
             // The undecryptable placeholder: the standard
@@ -59,34 +65,64 @@ pub(super) fn measure_kind(
             content_w = content_w.max(body_galley.size().x);
             kind_h = body_galley.size().y;
         }
-        MessageKind::Text | MessageKind::System => {
-            let est = crate::markdown::measure_for_mentions(
-                ui,
-                msg.id,
-                body_text,
-                crate::theme::TEXT_BODY,
-                text_color,
-                rgb(t.bg_panel_alt),
-                mention_color,
-                &layout.mention_spans,
-            );
-            body_galley = crate::markdown::galley_leading_for_mentions(
-                ui,
-                msg.id,
-                body_text,
-                crate::theme::TEXT_BODY,
-                text_color,
-                rgb(t.bg_panel_alt),
-                mention_color,
-                inner_max,
-                Some(crate::theme::TEXT_BODY * BODY_LEADING),
-                &layout.mention_spans,
-            );
-            content_w = content_w.max(body_galley.size().x.min(est.max(body_galley.size().x)));
-            if let Some(e) = &embed {
-                content_w = content_w.max(e.natural_w);
+        MessageKind::Text | MessageKind::System | MessageKind::Notice(_) => {
+            // A Meta AI body carrying formulas measures through
+            // the math layout (typeset images flowed with the
+            // text); the galley local stays an empty placeholder
+            // for the passes that only read it on the plain path.
+            let math_layout = if frame.meta_ai && crate::latex::has_math(body_text) {
+                crate::latex::body_layout(
+                    ui,
+                    msg.id,
+                    body_text,
+                    crate::theme::TEXT_BODY,
+                    text_color,
+                    rgb(t.bg_panel_alt),
+                    mention_color,
+                    inner_max,
+                    Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                    &layout.mention_spans,
+                )
+            } else {
+                None
+            };
+            if let Some(math) = &math_layout {
+                body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
+                content_w = content_w.max(math.size.x);
+                if let Some(e) = &embed {
+                    content_w = content_w.max(e.natural_w);
+                }
+                kind_h = math.size.y + embed.as_ref().map_or(0.0, |e| e.card_h + 6.0);
+                body_last_line_w = Some(math.last_line_w);
+            } else {
+                let est = crate::markdown::measure_for_mentions(
+                    ui,
+                    msg.id,
+                    body_text,
+                    crate::theme::TEXT_BODY,
+                    text_color,
+                    rgb(t.bg_panel_alt),
+                    mention_color,
+                    &layout.mention_spans,
+                );
+                body_galley = crate::markdown::galley_leading_for_mentions(
+                    ui,
+                    msg.id,
+                    body_text,
+                    crate::theme::TEXT_BODY,
+                    text_color,
+                    rgb(t.bg_panel_alt),
+                    mention_color,
+                    inner_max,
+                    Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                    &layout.mention_spans,
+                );
+                content_w = content_w.max(body_galley.size().x.min(est.max(body_galley.size().x)));
+                if let Some(e) = &embed {
+                    content_w = content_w.max(e.natural_w);
+                }
+                kind_h = body_galley.size().y + embed.as_ref().map_or(0.0, |e| e.card_h + 6.0);
             }
-            kind_h = body_galley.size().y + embed.as_ref().map_or(0.0, |e| e.card_h + 6.0);
         }
         MessageKind::Image { caption: _, view_once: true }
             if media.view_once_unavailable && !media.view_once_opened =>
@@ -412,11 +448,29 @@ pub(super) fn measure_kind(
                         + 8.0
                 };
         }
-        MessageKind::Buttons { footer, buttons } => {
-            body_galley = layout_text(ui, body_text, body_font.clone(), text_color, inner_max);
+        MessageKind::Buttons { footer, buttons, .. } => {
+            // The body is WhatsApp-formatted text and takes
+            // the markdown path, like a plain text body: the
+            // plain layout showed the raw markers.
+            body_galley = crate::markdown::galley_leading_for_mentions(
+                ui,
+                msg.id,
+                body_text,
+                crate::theme::TEXT_BODY,
+                text_color,
+                rgb(t.bg_panel_alt),
+                mention_color,
+                inner_max,
+                Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                &layout.mention_spans,
+            );
+            // A button row spans the bubble's full width; its
+            // label (icon plus text, centred) sets a floor on
+            // the content width so a long label never starts
+            // life ellipsized.
             let widest = buttons
                 .iter()
-                .map(|b| measure_text(ui, &b.text, FontId::proportional(15.0)))
+                .map(|b| measure_text(ui, &b.text, FontId::proportional(15.0)) + 26.0)
                 .fold(0.0, f32::max);
             content_w = content_w.max(body_galley.size().x.max((widest + 24.0).min(inner_max)));
             let footer_h = if footer.is_empty() {
@@ -430,14 +484,22 @@ pub(super) fn measure_kind(
             };
             kind_h = body_galley.size().y + 6.0 + buttons_block_h(buttons.len(), footer_h);
         }
-        MessageKind::ListMsg { description, button_label, footer, sections } => {
-            body_galley = layout_text(ui, body_text, body_font.clone(), text_color, inner_max);
-            let widest = sections
-                .iter()
-                .flat_map(|s| &s.rows)
-                .map(|r| measure_text(ui, &r.title, FontId::proportional(15.0)))
-                .fold(0.0, f32::max);
-            content_w = content_w.max(body_galley.size().x.max((widest + 24.0).min(inner_max)));
+        MessageKind::ListMsg { description, button_label, footer, .. } => {
+            // Title and description are WhatsApp-formatted
+            // text and take the markdown path, like a plain
+            // text body.
+            body_galley = crate::markdown::galley_leading_for_mentions(
+                ui,
+                msg.id,
+                body_text,
+                crate::theme::TEXT_BODY,
+                text_color,
+                rgb(t.bg_panel_alt),
+                mention_color,
+                inner_max,
+                Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                &layout.mention_spans,
+            );
             // The block's elements are laid out at the width
             // the paint pass will give them: this arm's final
             // content width, capped at the bubble cap. The
@@ -445,19 +507,36 @@ pub(super) fn measure_kind(
             // the wider inner_max it wraps to fewer lines than
             // the paint pass gives it, and the bubble comes up
             // short.
+            let opener_w =
+                measure_text(ui, &list_opener_label(button_label), FontId::proportional(15.0))
+                    + 26.0;
+            content_w = content_w.max(body_galley.size().x.max((opener_w + 24.0).min(inner_max)));
             let wrap_w = content_w.min(inner_max);
             let desc_h = if description.is_empty() {
                 0.0
             } else {
-                layout_text(ui, description, FontId::proportional(12.0), text_color, wrap_w)
-                    .size()
-                    .y
-                    + 4.0
+                crate::markdown::galley_leading_for(
+                    ui,
+                    msg.id,
+                    &core::bidi::display(description),
+                    12.0,
+                    secondary,
+                    rgb(t.bg_panel_alt),
+                    mention_color,
+                    wrap_w,
+                    None,
+                )
+                .size()
+                .y + 4.0
             };
-            kind_h = body_galley.size().y
-                + desc_h
-                + 6.0
-                + list_block_h(ui, sections, button_label, footer, wrap_w, text_color, secondary);
+            let footer_h = if footer.is_empty() {
+                0.0
+            } else {
+                interactive_line_h(
+                    layout_text(ui, footer, FontId::proportional(12.0), secondary, wrap_w).size().y,
+                )
+            };
+            kind_h = body_galley.size().y + desc_h + 6.0 + list_block_h(footer_h);
         }
         MessageKind::Unsupported { .. } => {
             // The not-supported line is the whole text, in the
@@ -477,5 +556,5 @@ pub(super) fn measure_kind(
             kind_h = body_galley.size().y;
         }
     }
-    MeasureOut { body_galley, content_w, kind_h, media_caption }
+    MeasureOut { body_galley, content_w, kind_h, media_caption, body_last_line_w }
 }

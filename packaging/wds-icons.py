@@ -58,6 +58,12 @@ SLOTS = [
     ("Communities", "wds-ic-communities", "wds-ic-communities-filled", 0xE003),
     ("ChatPlus", "wds-ic-new-chat", "wds-ic-new-chat-filled", 0xE004),
     ("ChatLines", "wds-ic-chat", "wds-ic-chat-filled", 0xE005),
+    # The Meta AI logo and the verified badge ship in WA Web in a
+    # single variant (the glyph itself is the filled mark), so
+    # both font states carry the same sourced path data.
+    ("MetaAi", "wds-ic-logo-meta-ai", "wds-ic-logo-meta-ai", 0xE006),
+    ("Verified", "wds-ic-verified", "wds-ic-verified", 0xE007),
+    ("CalendarSearch", "wds-ic-calendar-search", "wds-ic-calendar-search", 0xE008),
 ]
 
 

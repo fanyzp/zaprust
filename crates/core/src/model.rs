@@ -184,6 +184,13 @@ pub enum MessageKind {
         footer: String,
         /// The buttons, in wire order.
         buttons: Vec<MsgButton>,
+        /// Which wire family the message arrived as. The
+        /// answer proto differs per family, so the flavor
+        /// travels with the message to the send path.
+        /// Defaulted so data written before the field
+        /// existed still reads back.
+        #[serde(default)]
+        flavor: ButtonsFlavor,
     },
     /// An interactive list message: sections of pickable
     /// rows under a title. The message body carries the
@@ -243,6 +250,58 @@ pub enum MessageKind {
     Unavailable,
     /// A centred system notice (encryption notice, member joined, …).
     System,
+    /// An official notice card: a message the service itself
+    /// placed in the conversation (the encryption notice, the
+    /// business-platform disclosure, the Meta AI disclosure),
+    /// rendered as a centred tinted card in the notice family's
+    /// own tones, never as a participant's bubble. It has no
+    /// sender, cannot be quoted, replied to, reacted to or
+    /// forwarded, and its body is the notice's own text (the
+    /// trailing learn-more span included), composed by the
+    /// backend from the wire's notice type.
+    Notice(NoticeKind),
+}
+
+/// Which official notice a [`MessageKind::Notice`] carries:
+/// the card's tone and icon follow the kind, the same three
+/// voices the native client's system layer speaks in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NoticeKind {
+    /// The end-to-end encryption notice: the yellow-toned
+    /// card with the padlock.
+    Encryption,
+    /// The business-platform disclosure (the business uses a
+    /// service from Meta or other companies to manage the
+    /// chat): the mint-toned card.
+    Business,
+    /// The Meta AI disclosure (AI from Meta receives and
+    /// generates messages for the business): the neutral
+    /// system card with the AI glyph.
+    MetaAi,
+    /// The one-time passcode notice (a business content
+    /// placeholder masked from linked devices): renders as
+    /// an incoming-shaped bubble with the key glyph and
+    /// italic text, not as a centred card.
+    OneTimeCode,
+}
+
+/// Which wire family a [`MessageKind::Buttons`] message
+/// arrived as. A quick-reply answer is a different proto per
+/// family (a buttons response, a template button reply, an
+/// interactive response), so the send path must know which
+/// family it is answering; the rendering is the same for all
+/// three.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ButtonsFlavor {
+    /// A `buttonsMessage`: answered with a buttons response.
+    #[default]
+    Buttons,
+    /// A hydrated template message: answered with a template
+    /// button reply (which also names the button's index).
+    Template,
+    /// An `interactiveMessage` carrying a native-flow button
+    /// set: answered with an interactive response.
+    Interactive,
 }
 
 /// What activating a [`MsgButton`] does when it is more than
@@ -273,6 +332,13 @@ pub struct MsgButton {
     /// still reads back.
     #[serde(default)]
     pub action: Option<ButtonAction>,
+    /// The button's position in the wire button list, as
+    /// the backend's `LiveButton` recorded it: a template
+    /// answer names the picked button by this index.
+    /// Defaulted so data written before the field existed
+    /// still reads back.
+    #[serde(default)]
+    pub index: u32,
 }
 
 /// One pickable row of a [`MessageKind::ListMsg`] section.
@@ -474,7 +540,9 @@ impl Message {
     /// Is this message outgoing (sent by me)?
     #[must_use]
     pub fn is_mine(&self) -> bool {
-        self.sender.is_none() && self.kind != MessageKind::System
+        self.sender.is_none()
+            && self.kind != MessageKind::System
+            && !matches!(self.kind, MessageKind::Notice(_))
     }
 
     /// Whether this message is view-once media: a photo or video

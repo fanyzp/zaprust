@@ -53,6 +53,27 @@ pub(super) async fn send_with_id(
     client.send(request).await
 }
 
+/// Stamps the bot-directory persona onto an outgoing message
+/// addressed to a bot: the top-level message context info's bot
+/// metadata is what names the persona the server should answer
+/// as, and its presence is what makes the library's send path
+/// mint the message secret and persist it under the bot
+/// retention class, so the bot's replies (which arrive
+/// encrypted under that secret) stay decryptable across
+/// restarts. The message itself stays a plain text message:
+/// the `botInvokeMessage` wrapper exists only for invoking a
+/// bot inline inside another chat, never for a direct bot
+/// conversation (the production reference, whatsmeow's send
+/// path, wraps only the inline case and sends a bot DM as the
+/// plain message plus this metadata). Any context info already
+/// on the message is kept; only the bot metadata is set.
+pub(super) fn stamp_bot_persona(message: &mut wa::Message, persona_id: &str) {
+    let mci = message.message_context_info.get_or_insert_default();
+    let mut bot_metadata = wa::BotMetadata::default();
+    bot_metadata.persona_id = Some(persona_id.to_owned());
+    mci.bot_metadata = MessageField::some(bot_metadata);
+}
+
 /// Stamps a chat's disappearing-messages timer onto an outgoing
 /// message (the wire carries it as the context-info expiration,
 /// the same field the library's own send options set). A zero
@@ -989,12 +1010,19 @@ pub(super) fn sticker_message(
 /// the wire's response proto quoting the original
 /// through its context info, the same shape the receive
 /// classifier reads back as a text message carrying the
-/// chosen label.
+/// chosen label. The proto follows the family the answered
+/// message arrived as: a list answer is a list response, a
+/// template answer is a template button reply (which also
+/// names the button's index), a native-flow answer is an
+/// interactive response naming the quick reply and its id,
+/// and a buttons-message answer is a buttons response.
 pub(super) fn outgoing_interactive_response(
     chat_jid: &Jid,
     message_id: &str,
     sender_jid: Option<&str>,
     is_list: bool,
+    flavor: crate::LiveButtonsFlavor,
+    choice_index: u32,
     choice_id: &str,
     choice_text: &str,
 ) -> wa::Message {
@@ -1012,6 +1040,29 @@ pub(super) fn outgoing_interactive_response(
         response.single_select_reply = MessageField::some(reply);
         response.context_info = MessageField::some(context);
         message.list_response_message = MessageField::some(response);
+    } else if flavor == crate::LiveButtonsFlavor::Template {
+        let mut response = wa::message::TemplateButtonReplyMessage::default();
+        response.selected_id = Some(choice_id.to_owned());
+        response.selected_display_text = Some(choice_text.to_owned());
+        response.selected_index = Some(choice_index);
+        response.context_info = MessageField::some(context);
+        message.template_button_reply_message = MessageField::some(response);
+    } else if flavor == crate::LiveButtonsFlavor::Interactive {
+        let mut response = wa::message::InteractiveResponseMessage::default();
+        let mut body = wa::message::interactive_response_message::Body::default();
+        body.text = Some(choice_text.to_owned());
+        response.body = MessageField::some(body);
+        let mut flow =
+            wa::message::interactive_response_message::NativeFlowResponseMessage::default();
+        flow.name = Some("quick_reply".to_owned());
+        flow.params_json = Some(serde_json::json!({ "id": choice_id }).to_string());
+        response.interactive_response_message = Some(
+            wa::__buffa::oneof::message::interactive_response_message::InteractiveResponseMessage::NativeFlowResponseMessage(
+                Box::new(flow),
+            ),
+        );
+        response.context_info = MessageField::some(context);
+        message.interactive_response_message = MessageField::some(response);
     } else {
         let mut response = wa::message::ButtonsResponseMessage::default();
         response.selected_button_id = Some(choice_id.to_owned());
@@ -1139,6 +1190,24 @@ mod link_preview_tests {
         ] {
             assert!(fetch_link_preview(body).is_none(), "{body} must not be fetched");
         }
+    }
+
+    /// A bot send is the plain text message plus the persona
+    /// in its top-level context info: no botInvoke wrapper
+    /// (that shape is only for inline invocation inside other
+    /// chats), and no pre-set message secret (the library
+    /// mints and persists it on the send path, under the bot
+    /// retention class the bot metadata selects).
+    #[test]
+    fn bot_persona_stamps_metadata_on_a_plain_text_message() {
+        let mut msg = wa::Message::text("Explain photosynthesis simply");
+        super::stamp_bot_persona(&mut msg, "867051314767696$760019659443059");
+        assert_eq!(msg.conversation.as_deref(), Some("Explain photosynthesis simply"));
+        assert!(msg.bot_invoke_message.as_option().is_none());
+        let mci = msg.message_context_info.as_option().expect("context info stamped");
+        let bot = mci.bot_metadata.as_option().expect("bot metadata stamped");
+        assert_eq!(bot.persona_id.as_deref(), Some("867051314767696$760019659443059"));
+        assert!(mci.message_secret.is_none(), "the secret is the library's to mint");
     }
 
     fn sample_preview() -> OutgoingLinkPreview {

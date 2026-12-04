@@ -12,7 +12,7 @@ mod services;
 mod session;
 pub(crate) use new_chat::NewChatState;
 pub(crate) use services::Services;
-pub(crate) use session::SessionState;
+pub(crate) use session::{InteractiveAnswer, SessionState};
 
 mod chatlist;
 mod conversation;
@@ -20,7 +20,9 @@ mod panels;
 pub(crate) use chatlist::ChatListState;
 pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
-pub(crate) use panels::{dock_overlays, GallerySection, MediaHubState, DOCK_WIDTH};
+pub(crate) use panels::{
+    dock_overlays, ChannelFindFilter, GallerySection, MediaHubState, DOCK_WIDTH,
+};
 pub(crate) use panels::{
     insert_decode_negative, upsert_status, StagedStatusMedia, StatusEntry, StatusViewer,
     UpdatesState,
@@ -148,6 +150,12 @@ pub(crate) struct Args {
     /// QA hook (--verify): open the profile dock on the
     /// verify-security-code panel (screenshots).
     verify: bool,
+    /// QA hook (--dock-starred): open the profile dock on its
+    /// starred-messages page (screenshots).
+    dock_starred: bool,
+    /// QA hook (--chat-lock): open the profile dock on its
+    /// chat lock page (screenshots).
+    chat_lock: bool,
     header_menu: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
@@ -180,6 +188,9 @@ pub(crate) struct Args {
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     error_notice: bool,
+    /// QA hook (--empty-communities): report no communities
+    /// at all (screenshots of the Communities empty state).
+    empty_communities: bool,
     /// A deep link handed over by the OS as a positional
     /// argument (a `whatsheaven://` or legacy `whatshaven://`
     /// URL), captured raw; the link parser validates it at the
@@ -234,6 +245,8 @@ impl Args {
             picker: None,
             profile: false,
             verify: false,
+            dock_starred: false,
+            chat_lock: false,
             header_menu: false,
             community: None,
             calls_missed: false,
@@ -245,6 +258,7 @@ impl Args {
             new_chat_open: false,
             new_contact_form: false,
             error_notice: false,
+            empty_communities: false,
             deep_link: None,
             saturation: 1.0,
             contrast: 1.0,
@@ -356,6 +370,9 @@ impl Args {
                 }
                 "--error-notice" => {
                     args.error_notice = true;
+                }
+                "--empty-communities" => {
+                    args.empty_communities = true;
                 }
                 "--demo" => {
                     // Offline demo dataset, no network, no backend.
@@ -478,6 +495,14 @@ impl Args {
                 }
                 "--verify" => {
                     args.verify = true;
+                    args.profile = true;
+                }
+                "--dock-starred" => {
+                    args.dock_starred = true;
+                    args.profile = true;
+                }
+                "--chat-lock" => {
+                    args.chat_lock = true;
                     args.profile = true;
                 }
                 "--catalog" => {
@@ -625,7 +650,8 @@ impl Screen {
 /// breakpoint there is no honest room for both content panes,
 /// so the shell goes single-pane: the list and the conversation
 /// take turns full-width, like a phone app. A single-pane
-/// window that is also portrait-shaped (taller than wide) goes
+/// window that is also phone-shaped (9:16 class, see
+/// [`PORTRAIT_MIN_ASPECT`]) goes
 /// one step further, to the native phone arrangement: no rail,
 /// a bottom navigation bar, and full-screen pages (see
 /// portrait.rs).
@@ -636,55 +662,143 @@ pub(crate) enum LayoutMode {
     Portrait,
 }
 
-/// The shell's width budget: the
-/// rail takes a fixed 76, the list panel takes its fixed
-/// measured width, and the conversation column has a
-/// minimum of 550, the narrowest column that still holds
-/// the composer pill and readable bubbles. The yield order
-/// when width runs short is fixed: the info dock yields
-/// first (it caps itself at a share of the content zone),
-/// and only when the fixed list width plus the chat
-/// minimum cannot fit does the shell switch to single-pane.
-/// The rail width follows the reference client's proportion
-/// (about 4 percent of its desktop window): room for the
-/// native selected circle and the count badges.
-pub(crate) const RAIL_WIDTH: f32 = 76.0;
-/// The list panel's fixed width, in points: the native
-/// client's measured panel width, settled from the owner's
-/// reference screenshots of the native Windows client by
-/// the panel-to-rail ratio (6.8 to 7.0 across the wide
-/// shots; the independent re-measurement's median drawn
-/// ratio is 7.04), which is the portable quantity: the raw
-/// seam readings (548 to 574 screenshot px) are not app
-/// points, since each shot's display scaling is unknown.
-/// Applied to this shell's 76 point rail, the top of the
-/// band settles at 532 points (7.0 x 76). The owner's
-/// layout ruling (1 Dec 2026) fixes the panel at this
-/// width: it is not draggable and no stored split position
-/// survives. The value is provisional until the owner's
-/// own-window check confirms it.
-pub(crate) const LIST_PANEL_WIDTH: f32 = 532.0;
-/// The conversation column's minimum width.
+/// The shell's width budget, following the reference
+/// client's horizontal rule (owner ruling, 5 Dec 2026:
+/// the left side follows WA, the horizontal proportions
+/// exact). The rail takes its fixed width, the list panel
+/// takes the width [`list_panel_width`] computes for the
+/// window, and the conversation takes what remains. The
+/// yield order when width runs short is fixed: the info
+/// dock yields first (it caps itself at a share of the
+/// content zone), then the list panel yields (it gives up
+/// its desktop width so the conversation keeps its
+/// narrow floor), and only when even the panel's narrow
+/// floor plus that floor cannot fit does the shell switch
+/// to single-pane. The rail width is the native client's
+/// measured width: across the owner's native captures the
+/// rail spans 80 screenshot px at his 125 percent display
+/// scaling, which is 64 points, and its selected circle
+/// spans 50 px, which is 40 points (see `rail_button` in
+/// ui-kit). An earlier settle took 76 from the rail's
+/// share of a desktop window; that proportion anchor was
+/// circular in the same way the old panel width was (see
+/// [`LIST_PANEL_WIDTH`]).
+pub(crate) const RAIL_WIDTH: f32 = 64.0;
+/// The list panel's desktop width, in points: the native
+/// client's measured panel width. The owner's captures of
+/// the native Windows client and of this app come from
+/// the same machine at the same 125 percent display
+/// scaling (this app's 64 point rail renders 80 px there),
+/// so the native panel reads directly in points: across
+/// the native settings, account and privacy captures the
+/// panel spans 550 screenshot px, which is 440 points. An
+/// earlier settle took 532 by multiplying the native
+/// panel-to-rail ratio by this shell's rail width; that
+/// anchor was circular, because the native rail is 64
+/// points, not the 76 this shell carried at the time, and
+/// the owner's side-by-side check
+/// caught the panel rendering about 92 points too wide.
+/// The owner's layout ruling (1 Dec 2026) fixes the panel
+/// against dragging: it is not draggable and no stored
+/// split position survives. The 440 is the rule's floor,
+/// not the whole rule: see [`list_panel_width`].
+pub(crate) const LIST_PANEL_WIDTH: f32 = 440.0;
+/// The list panel's share of the window width: past the
+/// desktop floor the reference client's panel grows at
+/// this share of the window. The native evidence on file
+/// reads exactly a share with a floor: about 30 percent
+/// at the wide end (about 580 px on a 1907 px window,
+/// riset-nui report) while holding the 440 floor across
+/// the 1077 to 1498 point windows of the fixed-list
+/// measurement. WA Web's vendored stylesheet carries the
+/// same shape for its side pane (flex-basis 30 percent,
+/// with min-width classes at 300 and 440).
+pub(crate) const LIST_PANEL_SHARE: f32 = 0.30;
+/// The list panel's narrow floor, in points: in the
+/// narrow two-pane band the panel yields toward this
+/// width before the shell gives up the second pane (WA
+/// Web's side-pane min-width, 300, in the vendored
+/// stylesheet).
+pub(crate) const LIST_PANEL_MIN_WIDTH: f32 = 300.0;
+/// The conversation column's minimum width in the
+/// desktop band: the narrowest column that still holds
+/// the composer pill and readable bubbles, the width the
+/// two-pane shell guarantees from the desktop sum up,
+/// and the width under which the info dock overlays
+/// instead of taking a column.
 pub(crate) const CHAT_MIN_WIDTH: f32 = 550.0;
+/// The conversation column's narrow floor, in points:
+/// in the narrow two-pane band the list panel yields so
+/// the conversation never drops under this width (WA
+/// Web's conversation min-width class, 440, in the
+/// vendored stylesheet).
+pub(crate) const CHAT_FLOOR_WIDTH: f32 = 440.0;
 
-/// The window width where the two-pane shell stops working:
-/// the rail plus the list at its fixed width
-/// ([`LIST_PANEL_WIDTH`]) plus the conversation at its
-/// minimum. Above it the two panes always render and the
-/// conversation never drops under its minimum; below it,
-/// keeping both panes only crushes the conversation under
-/// that minimum (the graded small-width failure), so the
-/// shell switches to single-pane instead.
-pub(crate) const SINGLE_PANE_BREAKPOINT: f32 = RAIL_WIDTH + LIST_PANEL_WIDTH + CHAT_MIN_WIDTH;
+/// The list panel's width at a window width, in points:
+/// the reference client's rule as the evidence on file
+/// states it. The panel is its desktop floor
+/// ([`LIST_PANEL_WIDTH`]) or its share of the window
+/// ([`LIST_PANEL_SHARE`]), whichever is wider, so wide
+/// windows grow the panel past the floor; when the
+/// window is too narrow for the floor plus the
+/// conversation's narrow floor ([`CHAT_FLOOR_WIDTH`]),
+/// the panel yields toward its narrow floor
+/// ([`LIST_PANEL_MIN_WIDTH`]) and the conversation
+/// keeps the floor instead. Still not draggable: the
+/// width is a pure function of the window width, and no
+/// stored split position survives (owner ruling,
+/// 1 Dec 2026).
+pub(crate) fn list_panel_width(window_width: f32) -> f32 {
+    let grown = (window_width * LIST_PANEL_SHARE).max(LIST_PANEL_WIDTH);
+    let yield_cap = window_width - RAIL_WIDTH - CHAT_FLOOR_WIDTH;
+    grown.min(yield_cap).max(LIST_PANEL_MIN_WIDTH)
+}
+
+/// The window width where the two-pane shell stops
+/// working: the rail plus the list at its narrow floor
+/// ([`LIST_PANEL_MIN_WIDTH`]) plus the conversation at
+/// its narrow floor ([`CHAT_FLOOR_WIDTH`]). Above it the
+/// two panes always render: from the desktop sum (rail +
+/// [`LIST_PANEL_WIDTH`] + [`CHAT_MIN_WIDTH`], 1054) up,
+/// the list holds its rule width and the conversation
+/// keeps at least its desktop minimum, and in the narrow
+/// band between this breakpoint and that sum the list
+/// yields instead (see [`list_panel_width`]), so the
+/// conversation is never crushed under its narrow floor.
+/// Below the breakpoint even the yielded list plus the
+/// floored conversation cannot fit, so the shell
+/// switches to single-pane instead. (Before the
+/// 5 Dec 2026 ruling the breakpoint was the desktop sum
+/// itself, 1054, and every window under it fell back to
+/// the full-width list: the left side the owner flagged
+/// as too wide.)
+pub(crate) const SINGLE_PANE_BREAKPOINT: f32 = RAIL_WIDTH + LIST_PANEL_MIN_WIDTH + CHAT_FLOOR_WIDTH;
+
+/// The phone-shape gate for the portrait mode: the height
+/// must clear the width by this factor before the window
+/// counts as a phone (the owner's ruling, 4 Dec 2026: the
+/// bottom bar belongs to true 9:16 windows only; a square
+/// window or an ordinary rectangle, portrait or landscape,
+/// keeps the rail). 9:16 itself is 16/9 = 1.7778; the 1.75
+/// cutoff (7/4) sits a small tolerance under it, so a real
+/// 9:16 size clears the gate with room for integer
+/// rounding (720x1280: 720 * 1.75 = 1260, under its 1280
+/// height), while the wider sizes the owner ruled still
+/// wide stay out with margin: 480x800 is 5:3 = 1.6667 and
+/// falls a full 40 points short (480 * 1.75 = 840 against
+/// its 800 height), and the milder portrait rectangles
+/// (3:2 is 1.5, 4:3 is 1.33) are further out still.
+pub(crate) const PORTRAIT_MIN_ASPECT: f32 = 1.75;
 
 /// The layout mode for a window of `width` by `height`: the
 /// pure decision the shell re-evaluates every frame. Portrait
-/// is strictly taller-than-wide; a square window is not
-/// portrait and keeps the single-pane shell.
+/// is the phone shape only (see [`PORTRAIT_MIN_ASPECT`]); a
+/// square window, and any milder rectangle, keeps the
+/// single-pane shell with its rail.
 pub(crate) fn layout_mode_for_size(width: f32, height: f32) -> LayoutMode {
     if width >= SINGLE_PANE_BREAKPOINT {
         LayoutMode::TwoPane
-    } else if height > width {
+    } else if height >= width * PORTRAIT_MIN_ASPECT {
         LayoutMode::Portrait
     } else {
         LayoutMode::SinglePane
@@ -708,26 +822,27 @@ pub(crate) fn layout_mode_for_content(content: egui::Vec2, density_now: f32) -> 
 }
 
 impl LayoutMode {
-    /// The mode's automatic density factor, applied on top of
-    /// the user's font-size preference. The desktop shell was
-    /// designed at 1.0 and stays there; the small modes step
-    /// down because the same chrome at full size reads
-    /// oversized on a phone-shaped window (the round-3 grading
-    /// verdict): single-pane takes a mild step, portrait the
-    /// full one, matching how much narrower than the desktop
-    /// design each mode runs.
+    /// The mode's density factor, composed with the user's
+    /// font-size preference into the render zoom. It is 1.0 in
+    /// every mode on purpose: text size never depends on the
+    /// window size or the layout mode (WhatsApp keeps text
+    /// sizes constant; a smaller window shows less content,
+    /// never smaller text). The small modes used to step down
+    /// (0.95 single-pane, 0.90 portrait), which shrank every
+    /// label and row in exactly the windows the owner grades
+    /// hardest; the factor stays as the single composition
+    /// point so the mode can never reintroduce a scale of its
+    /// own.
     pub(crate) fn density_factor(self) -> f32 {
-        match self {
-            LayoutMode::TwoPane => 1.0,
-            LayoutMode::SinglePane => 0.95,
-            LayoutMode::Portrait => 0.90,
-        }
+        1.0
     }
 }
 
 /// The zoom factor the shell renders at: the user's font-size
 /// preference (a percent, 100 is the designed size) composed
-/// with the layout mode's automatic density factor. The shell
+/// with the layout mode's density factor, which is 1.0 in
+/// every mode, so the preference is the only scale on the
+/// designed size. The shell
 /// applies it through `Context::set_zoom_factor`, so egui
 /// composes it over the platform's native pixels-per-point
 /// (the rendered scale is native x this factor); it must
@@ -807,6 +922,13 @@ pub(crate) enum MenuChoice {
     /// chat even if the selection moved while the dialog was
     /// parked.
     MuteDuration { chat_id: u64 },
+    /// Pick one row of this list message: the dialog names
+    /// the message's sections and rows (read back from the
+    /// message at draw time), and picking a row answers the
+    /// message with it. Opened from the bubble's opener row,
+    /// not from the context menu; the chat binds the same
+    /// way as the other choices.
+    ListPick { msg_id: u64, chat_id: u64 },
 }
 
 /// stores one of these in `App::ui_confirm`; the modal names
@@ -993,6 +1115,24 @@ pub(crate) struct AnimState {
     /// [`Self::settings_fade`]. `None` until the first frame,
     /// which never fades.
     pub(crate) settings_key: Option<(&'static str, bool)>,
+    /// Running left-panel page drill (the WA panel slide), one
+    /// slot per family: the panel family (settings home and
+    /// pages, list-panel pages) and the sub family (a page's own
+    /// drill inside itself, the privacy sub-pages). A change of
+    /// the family's key between frames arms the run.
+    pub(crate) panel_slide: Option<crate::motion::Anim>,
+    /// The panel family's (key, depth) the last frame drew, and
+    /// the slide direction the armed run travels (+1 forward,
+    /// the new page enters from the right; -1 back, from the
+    /// left). `None` until the family's first frame, which
+    /// never slides.
+    pub(crate) panel_key: Option<(u64, u8)>,
+    pub(crate) panel_dir: f32,
+    /// The sub family's drill state, same shape as the panel
+    /// family's.
+    pub(crate) subpanel_slide: Option<crate::motion::Anim>,
+    pub(crate) subpanel_key: Option<(u64, u8)>,
+    pub(crate) subpanel_dir: f32,
 }
 
 /// Media state: decoded photo textures, the photo viewer and view-once tracking, and voice-note playback.
@@ -1226,6 +1366,21 @@ pub(crate) struct NewChatContact {
 pub(crate) struct TextSelection {
     pub(crate) anchor: (u64, usize),
     pub(crate) focus: (u64, usize),
+}
+
+/// The lists create page's draft (the filter dropdown's
+/// new-list door, native WA Lists anatomy): a name and the
+/// chats picked for the Includes section, applied to the
+/// real label store on create.
+pub(crate) struct ListsCreateDraft {
+    /// List name as typed.
+    pub(crate) name: String,
+    /// Chat ids picked for the Includes section.
+    pub(crate) picked: Vec<u64>,
+    /// The people/group picker is open over the page.
+    pub(crate) picker_open: bool,
+    /// The picker's search text.
+    pub(crate) picker_search: String,
 }
 
 /// The label editor's draft (Labels panel and Settings):
@@ -1462,6 +1617,13 @@ pub(crate) struct BusinessState {
     pub(crate) quick_replies: Vec<backend::LiveQuickReply>,
     /// The chat list's active label filter (a label id).
     pub(crate) label_filter: Option<String>,
+    /// The lists intro dialog (native WA Lists onboarding)
+    /// is open: shown by the filter dropdown's new-list
+    /// door while no lists exist yet.
+    pub(crate) lists_intro_open: bool,
+    /// The lists create draft while its page (or the
+    /// member picker over it) replaces the chat list.
+    pub(crate) lists_create: Option<ListsCreateDraft>,
     /// Label saves in flight: label id -> the definition
     /// before the save (rollback snapshot).
     pub(crate) pending_label_saves: std::collections::HashMap<String, Option<backend::LiveLabel>>,
@@ -1493,6 +1655,11 @@ pub(crate) struct BusinessState {
     pub(crate) profiles_failed: std::collections::HashMap<String, String>,
     /// Profile fetches in flight, by chat JID.
     pub(crate) profile_fetching: std::collections::HashSet<String>,
+    /// Chats whose unknown-business safety card the user
+    /// dismissed with its keep action this session, by chat
+    /// id. Session-only: the card's other exits (a reply, a
+    /// saved contact, a block) are data and need no latch.
+    pub(crate) safety_card_dismissed: std::collections::HashSet<u64>,
     /// Catalogs by business JID.
     pub(crate) catalogs: std::collections::HashMap<String, CatalogState>,
     /// Product images by URL.
@@ -1525,6 +1692,8 @@ impl BusinessState {
             message_labels: std::collections::HashMap::new(),
             quick_replies: Vec::new(),
             label_filter: None,
+            lists_intro_open: false,
+            lists_create: None,
             pending_label_saves: std::collections::HashMap::new(),
             pending_chat_labels: std::collections::HashMap::new(),
             pending_message_labels: std::collections::HashMap::new(),
@@ -1536,6 +1705,7 @@ impl BusinessState {
             profiles: std::collections::HashMap::new(),
             profiles_failed: std::collections::HashMap::new(),
             profile_fetching: std::collections::HashSet::new(),
+            safety_card_dismissed: std::collections::HashSet::new(),
             catalogs: std::collections::HashMap::new(),
             product_images: ProductImageMap::new(),
             catalog_open_for: None,
@@ -1895,23 +2065,23 @@ pub(crate) struct GlobalSearch {
     pub(crate) capped: bool,
 }
 
-/// The in-chat search session (section 25): one strip under
-/// the conversation header, stepping through the open chat's
-/// matches.
+/// The in-chat search session (section 25): the Cari Pesan
+/// panel in the conversation's dock slot, listing the open
+/// chat's matches grouped by day.
 #[derive(Default)]
 pub(crate) struct ChatSearch {
-    /// Whether the strip is open.
+    /// Whether the panel is open.
     pub(crate) open: bool,
     /// The query as typed.
     pub(crate) query: String,
-    /// The current match's message id (the steady wash target).
-    pub(crate) current: Option<u64>,
-    /// The date-jump popup is open inside the strip.
-    pub(crate) date_open: bool,
-    /// The date popup's text field (YYYY-MM-DD).
-    pub(crate) date_text: String,
-    /// The date popup shows its inline error line.
-    pub(crate) date_error: bool,
+    /// The calendar date picker is open inside the panel.
+    pub(crate) cal_open: bool,
+    /// The month the calendar shows (year and month; the
+    /// month is 0 until the picker first opens and seeds it
+    /// from the current month).
+    pub(crate) cal_year: i64,
+    /// See [`ChatSearch::cal_year`].
+    pub(crate) cal_month: u32,
     /// The cache key the match list was computed for: (query,
     /// conversation length, first id, last id, content fold).
     /// A changed key recomputes the matches; an unchanged one
@@ -1921,13 +2091,45 @@ pub(crate) struct ChatSearch {
     pub(crate) cache_key: (String, usize, u64, u64, u64),
     /// Matching message ids in conversation order.
     pub(crate) matches: Vec<u64>,
+    /// The day groups the results list paints, built from
+    /// `matches`: rebuilt only when the key below or the
+    /// day moves, so a broad search does not regroup (and
+    /// re-clone every hit's sender and text) on every
+    /// frame.
+    pub(crate) groups: Vec<(i64, Vec<SearchHit>)>,
+    /// The (cache key, day) `groups` were built under:
+    /// day ordinals are relative to the current day, so
+    /// the day is part of the key.
+    pub(crate) groups_key: ((String, usize, u64, u64, u64), i64),
     /// The query field takes focus on the next draw (armed
-    /// wherever the strip opens).
+    /// wherever the panel opens).
     pub(crate) focus_armed: bool,
-    /// The chat the session belongs to: the strip resets
+    /// The chat the session belongs to: the panel resets
     /// itself when the open chat changes (a search is a
     /// per-chat session, never carried across chats).
     pub(crate) chat_id: u64,
+    /// The dock slot is showing this panel's content: set when
+    /// the panel opens and held while the slot glides shut
+    /// after `open` clears, so the closing panel renders this
+    /// content (intents discarded) instead of snapping to the
+    /// profile dock or blank. Cleared by the conversation
+    /// draw once the slot has fully closed, or when the
+    /// profile dock takes the slot.
+    pub(crate) in_dock: bool,
+}
+
+/// One in-chat search hit, snapshotted out of the
+/// conversation so the results list can render without
+/// holding the borrow.
+pub(crate) struct SearchHit {
+    pub(crate) id: u64,
+    /// The sender's display name in a group (None for my own
+    /// messages and direct chats render no name line anyway).
+    pub(crate) sender: Option<String>,
+    /// The text the matcher matched on (body, media caption
+    /// or document name).
+    pub(crate) text: String,
+    pub(crate) delivery: Option<core::model::Delivery>,
 }
 
 /// The photo editor's aspect presets (section 25). `Free`
@@ -2258,6 +2460,12 @@ impl App {
                     screen_key: None,
                     settings_fade: None,
                     settings_key: None,
+                    panel_slide: None,
+                    panel_key: None,
+                    panel_dir: 1.0,
+                    subpanel_slide: None,
+                    subpanel_key: None,
+                    subpanel_dir: 1.0,
                 },
                 disappearing_open: false,
                 debug: DebugState {
@@ -2420,6 +2628,8 @@ impl App {
                     viewed: std::collections::HashSet::new(),
                     status_muted: std::collections::HashSet::new(),
                     muted_expanded: false,
+                    portrait_search_open: false,
+                    portrait_search: String::new(),
                     status_privacy_mode: "contacts".to_owned(),
                     status_privacy_list: Vec::new(),
                     status_privacy_synced: false,
@@ -2487,6 +2697,8 @@ impl App {
                 profile_open: args.profile,
                 profile_dock_overlay: false,
                 profile_verify: args.verify,
+                profile_starred: args.dock_starred,
+                profile_chat_lock: args.chat_lock,
                 my_profile: crate::profile::MyProfileState::default(),
                 my_profile_open: false,
                 joined_community_groups: std::collections::HashSet::new(),
@@ -2498,9 +2710,12 @@ impl App {
                 gallery_section: None,
                 media_hub: MediaHubState::default(),
                 community_origin: None,
-                channel_find_open: false,
-                channel_search: String::new(),
-                channel_find_text: String::new(),
+                channel_find_page_open: false,
+                channel_find_query: String::new(),
+                channel_find_filter: crate::state::ChannelFindFilter::Explore,
+                channel_find_loading: false,
+                channel_follow_pending: std::collections::HashSet::new(),
+                channel_find_opened_at: None,
                 channel_found: None,
                 channel_panel_notice: None,
                 channel_create_open: false,
@@ -2591,6 +2806,7 @@ impl App {
                 privacy_exceptions_open: None,
                 protocol_ids: std::collections::HashMap::new(),
                 sender_jids: std::collections::HashMap::new(),
+                interactive_answers: std::collections::HashMap::new(),
                 sender_msgs: std::collections::HashMap::new(),
                 unread_live: std::collections::HashMap::new(),
                 self_read_adopted: std::collections::HashSet::new(),
@@ -2620,6 +2836,7 @@ impl App {
                 session_communities: Vec::new(),
                 participating_communities: Vec::new(),
                 participating_loaded: false,
+                qa_empty_communities: args.empty_communities,
                 participating_requested: false,
                 community_subgroups: std::collections::HashMap::new(),
                 community_query_requested: std::collections::HashSet::new(),
@@ -2766,9 +2983,9 @@ impl App {
             app.chatlist.search = query.clone();
         }
         if let Some(query) = &args.chat_search {
-            // QA hook: open the in-chat search strip with a query already typed. The session is bound to the
+            // QA hook: open the in-chat search panel with a query already typed. The session is bound to the
             // selected chat here, or its reset clears the query.
-            app.conversation.chat_search.open = true;
+            app.open_chat_search();
             app.conversation.chat_search.chat_id = app.chatlist.selected_chat;
             app.conversation.chat_search.query = query.clone();
         }
@@ -3237,7 +3454,10 @@ pub(crate) fn unread_divider_for(unread: u32, messages: &[Message]) -> Option<Un
         if remaining == 0 {
             break;
         }
-        if !m.is_mine() && m.kind != core::model::MessageKind::System {
+        if !m.is_mine()
+            && m.kind != core::model::MessageKind::System
+            && !matches!(m.kind, core::model::MessageKind::Notice(_))
+        {
             first = Some(m.id);
             remaining -= 1;
         }
@@ -4509,33 +4729,72 @@ mod tests {
 
     /// The layout-mode decision over the owner's grading set:
     /// the portrait phone sizes land in the native portrait
-    /// mode, the square and landscape small sizes keep the
-    /// single-pane shell, the passing desktop sizes stay
+    /// mode, the passing desktop sizes stay
     /// two-pane, and the two-pane switch happens exactly at the
     /// breakpoint, which is the layout's own constants added up
-    /// (rail + list panel + the narrowest honest conversation
-    /// column). Portrait is strictly taller-than-wide: a square
-    /// window is not portrait.
+    /// (rail + the list's narrow floor + the conversation's
+    /// narrow floor). Portrait is the phone shape only: the height
+    /// must clear the width by the aspect gate, so a square
+    /// window, and any milder rectangle, is not portrait.
     #[test]
     fn layout_mode_switches_at_the_breakpoint() {
-        use super::{layout_mode_for_size, LayoutMode, SINGLE_PANE_BREAKPOINT};
-        // The breakpoint is the width budget's floor: rail +
-        // list at its fixed width + conversation at its minimum.
-        assert_eq!(SINGLE_PANE_BREAKPOINT, 76.0 + 532.0 + 550.0);
+        use super::{
+            layout_mode_for_size, LayoutMode, PORTRAIT_MIN_ASPECT, SINGLE_PANE_BREAKPOINT,
+        };
+        // The breakpoint is the width budget's narrow
+        // floor: rail + list at its narrow floor +
+        // conversation at its narrow floor. (The desktop
+        // sum, rail + 440 + 550 = 1054, is where the full
+        // desktop guarantee starts, not where two-pane
+        // starts: since the 5 Dec 2026 ruling the band
+        // between the two sums stays two-pane with the
+        // list yielding.)
+        assert_eq!(SINGLE_PANE_BREAKPOINT, 64.0 + 300.0 + 440.0);
         // The graded set, as (width, height) pairs.
         for (w, h) in [(360.0, 800.0), (390.0, 844.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
         }
-        for (w, h) in [(600.0, 600.0), (800.0, 800.0), (844.0, 390.0)] {
+        for (w, h) in [(600.0, 600.0), (800.0, 800.0), (800.0, 390.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::SinglePane, "{w}x{h}");
         }
-        for (w, h) in [(1180.0, 820.0), (1440.0, 900.0)] {
+        for (w, h) in [(1180.0, 820.0), (1440.0, 900.0), (844.0, 390.0), (930.0, 800.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::TwoPane, "{w}x{h}");
         }
-        // The portrait boundary: equal sides are not portrait,
-        // one point taller is.
+        // The owner's matrix (4 Dec 2026): the bar belongs to
+        // true 9:16 windows only. 720x1280 is exactly 9:16
+        // (1.7778) and goes portrait; 480x800 is 5:3 (1.6667),
+        // which the owner ruled still counts as wide, so it
+        // keeps the rail together with the square, the 4:3
+        // landscape, the milder landscape rectangle and the
+        // mild portrait rectangle (4:3 stood up, 1.33).
+        for (w, h) in [(720.0, 1280.0)] {
+            assert_eq!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
+        }
+        for (w, h) in
+            [(480.0, 800.0), (800.0, 800.0), (1024.0, 768.0), (900.0, 700.0), (768.0, 1024.0)]
+        {
+            assert_ne!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
+        }
+        // The matrix's exact modes under the current width
+        // rule: the sub-breakpoint sizes take turns, and
+        // the two desktop rectangles inside the narrow
+        // band (1024x768, 900x700) stay two-pane with the
+        // list yielded (5 Dec 2026 ruling) instead of
+        // falling back to the full-width list.
+        for (w, h) in [(480.0, 800.0), (800.0, 800.0), (768.0, 1024.0)] {
+            assert_eq!(layout_mode_for_size(w, h), LayoutMode::SinglePane, "{w}x{h}");
+        }
+        for (w, h) in [(1024.0, 768.0), (900.0, 700.0)] {
+            assert_eq!(layout_mode_for_size(w, h), LayoutMode::TwoPane, "{w}x{h}");
+        }
+        // The portrait boundary is the aspect gate itself:
+        // exactly at it the window is a phone, one point
+        // shorter it is not, and equal sides never are.
+        assert_eq!(PORTRAIT_MIN_ASPECT, 1.75);
+        assert_eq!(layout_mode_for_size(400.0, 700.0), LayoutMode::Portrait);
+        assert_eq!(layout_mode_for_size(400.0, 699.0), LayoutMode::SinglePane);
         assert_eq!(layout_mode_for_size(500.0, 500.0), LayoutMode::SinglePane);
-        assert_eq!(layout_mode_for_size(500.0, 501.0), LayoutMode::Portrait);
+        assert_eq!(layout_mode_for_size(500.0, 501.0), LayoutMode::SinglePane);
         // The two-pane switch happens exactly at the breakpoint
         // (a landscape height, so only the width decides).
         assert_eq!(
@@ -4546,28 +4805,36 @@ mod tests {
     }
 
     /// At the threshold width the
-    /// conversation pane renders at exactly its minimum:
-    /// the mode is two-pane, and one point below the
-    /// threshold the shell is single-pane. The threshold is
-    /// rail plus the fixed list width plus the conversation
-    /// minimum, so at every two-pane width the conversation
-    /// keeps at least its minimum, the guarantee the base
-    /// layout made when the panel still yielded.
+    /// conversation pane renders at exactly its narrow
+    /// floor: the mode is two-pane, the list sits at its
+    /// narrow floor, and one point below the threshold
+    /// the shell is single-pane. The threshold is rail
+    /// plus the list's narrow floor plus the
+    /// conversation's narrow floor. At the desktop sum
+    /// (rail + the list's desktop width + the
+    /// conversation's desktop minimum) the conversation
+    /// renders at exactly that minimum, and it only grows
+    /// from there.
     #[test]
     fn conversation_pane_renders_at_the_threshold_width() {
         use super::{
-            layout_mode_for_size, LayoutMode, CHAT_MIN_WIDTH, LIST_PANEL_WIDTH, RAIL_WIDTH,
-            SINGLE_PANE_BREAKPOINT,
+            layout_mode_for_size, list_panel_width, LayoutMode, CHAT_FLOOR_WIDTH, CHAT_MIN_WIDTH,
+            LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH, RAIL_WIDTH, SINGLE_PANE_BREAKPOINT,
         };
         assert_eq!(
             SINGLE_PANE_BREAKPOINT,
-            RAIL_WIDTH + LIST_PANEL_WIDTH + CHAT_MIN_WIDTH,
-            "the threshold is rail plus the fixed list width plus conversation-minimum"
+            RAIL_WIDTH + LIST_PANEL_MIN_WIDTH + CHAT_FLOOR_WIDTH,
+            "the threshold is rail plus the yielded list plus the floored conversation"
         );
         // The invariant the threshold exists for: at the
-        // threshold the conversation remainder is exactly
-        // its minimum, and it only grows from there.
-        assert_eq!(SINGLE_PANE_BREAKPOINT - RAIL_WIDTH - LIST_PANEL_WIDTH, CHAT_MIN_WIDTH);
+        // threshold the list is at its narrow floor and
+        // the conversation remainder is exactly its
+        // narrow floor.
+        assert_eq!(list_panel_width(SINGLE_PANE_BREAKPOINT), LIST_PANEL_MIN_WIDTH);
+        assert_eq!(
+            SINGLE_PANE_BREAKPOINT - RAIL_WIDTH - list_panel_width(SINGLE_PANE_BREAKPOINT),
+            CHAT_FLOOR_WIDTH
+        );
         assert_eq!(
             layout_mode_for_size(SINGLE_PANE_BREAKPOINT, 600.0),
             LayoutMode::TwoPane,
@@ -4578,22 +4845,50 @@ mod tests {
             LayoutMode::SinglePane,
             "below the threshold the panes take turns"
         );
+        // The desktop guarantee above the band: at the
+        // desktop sum the conversation renders at exactly
+        // its desktop minimum.
+        let desktop_sum = RAIL_WIDTH + LIST_PANEL_WIDTH + CHAT_MIN_WIDTH;
+        assert_eq!(desktop_sum - RAIL_WIDTH - list_panel_width(desktop_sum), CHAT_MIN_WIDTH);
     }
 
-    /// The list panel's width is the fixed measured native
-    /// width: the pin guards the settled value (532 points,
-    /// the panel-to-rail ratio of the native reference shots
-    /// applied to this shell's rail; see the constant's doc)
-    /// against silent drift, and the width the shell hands
-    /// the panel is that constant at every window width, with
-    /// the conversation taking whatever remains.
+    /// The list panel's width follows the reference
+    /// client's rule (owner ruling, 5 Dec 2026): the pin
+    /// guards the settled floor value (440 points, the
+    /// native panel's 550 screenshot px at the owner's
+    /// 125 percent display scaling; see the constant's
+    /// doc) against silent drift, wide windows grow the
+    /// panel at its 30 percent share, and in the narrow
+    /// band the panel yields so the conversation keeps
+    /// its narrow floor, down to the panel's own narrow
+    /// floor.
     #[test]
-    fn list_panel_width_is_the_fixed_measured_native_width() {
-        use super::{LIST_PANEL_WIDTH, RAIL_WIDTH};
-        assert_eq!(LIST_PANEL_WIDTH, 532.0, "the settled native panel width");
-        // At the screenshot proof size the conversation
-        // keeps a readable column beside the fixed panel.
-        assert_eq!(1280.0 - RAIL_WIDTH - LIST_PANEL_WIDTH, 672.0);
+    fn list_panel_width_follows_the_native_rule() {
+        use super::{list_panel_width, LIST_PANEL_WIDTH, RAIL_WIDTH};
+        assert_eq!(LIST_PANEL_WIDTH, 440.0, "the settled native panel width");
+        let close = |a: f32, b: f32| (a - b).abs() < 0.01;
+        // (window, panel, conversation) across the graded
+        // widths: the share rules the wide end, the floor
+        // the desktop band, the yield the narrow band.
+        for (w, panel, conversation) in [
+            (1920.0, 576.0, 1280.0),
+            (1500.0, 450.0, 986.0),
+            (1280.0, 440.0, 776.0),
+            (1100.0, 440.0, 596.0),
+            (1000.0, 440.0, 496.0),
+            (944.0, 440.0, 440.0),
+            (930.0, 426.0, 440.0),
+            (850.0, 346.0, 440.0),
+            (804.0, 300.0, 440.0),
+        ] {
+            let p = list_panel_width(w);
+            assert!(close(p, panel), "panel at {w}: {p} != {panel}");
+            assert!(
+                close(w - RAIL_WIDTH - p, conversation),
+                "conversation at {w}: {} != {conversation}",
+                w - RAIL_WIDTH - p
+            );
+        }
     }
 
     /// The mode is decided on the window's PHYSICAL size: the
@@ -4615,48 +4910,51 @@ mod tests {
             layout_mode_for_content(Vec2::new(390.0 / 0.9, 844.0 / 0.9), 0.9),
             LayoutMode::Portrait
         );
-        // The scaled-desktop crush: a window of 1085 physical
-        // pixels at 1.25 display scaling has 868 points, under
+        // The scaled-desktop crush: a window of 1000 physical
+        // pixels at 1.25 display scaling has 800 points, under
         // the breakpoint in the points the budget spends, so
         // it goes single-pane even though the physical size
         // clears the breakpoint.
-        assert_eq!(layout_mode_for_content(Vec2::new(868.0, 700.0), 1.0), LayoutMode::SinglePane);
+        assert_eq!(layout_mode_for_content(Vec2::new(800.0, 700.0), 1.0), LayoutMode::SinglePane);
         // Stability from the single-pane side: at the
         // single-pane density (0.95) the same window renders
-        // at 947 points, which must NOT flip it back to
-        // two-pane (947 x 0.95 = 900, still under).
-        assert_eq!(layout_mode_for_content(Vec2::new(947.0, 700.0), 0.95), LayoutMode::SinglePane);
+        // at 840 points, which must NOT flip it back to
+        // two-pane (840 x 0.95 = 798, still under).
+        assert_eq!(layout_mode_for_content(Vec2::new(840.0, 700.0), 0.95), LayoutMode::SinglePane);
         // Just past the breakpoint in budget space it does
         // switch (1220 x 0.95 = 1159).
         assert_eq!(layout_mode_for_content(Vec2::new(1220.0, 700.0), 0.95), LayoutMode::TwoPane);
         // At 1.0 the content size is the budget size.
-        assert_eq!(layout_mode_for_content(Vec2::new(844.0, 390.0), 1.0), LayoutMode::SinglePane);
+        assert_eq!(layout_mode_for_content(Vec2::new(800.0, 390.0), 1.0), LayoutMode::SinglePane);
     }
 
-    /// The density composition: the user's font-size percent
-    /// multiplies the mode's automatic factor, the desktop
-    /// mode never scales on its own, and 100% in two-pane is
-    /// exactly the designed size.
+    /// Text size never depends on the layout mode: the
+    /// render scale is the user's font-size percent alone,
+    /// identical in two-pane, single-pane and portrait, so
+    /// the chat-list title and chat rows render at the same
+    /// size in every mode and a smaller window shows less
+    /// content instead of smaller text. The mode's density
+    /// factor is the only multiplier that could break this,
+    /// so it is pinned at 1.0 alongside the composed zoom.
     #[test]
-    fn effective_scale_composes_user_preference_and_mode() {
+    fn effective_scale_is_the_user_preference_in_every_mode() {
         use super::{effective_pixels_per_point, LayoutMode};
-        assert_eq!(effective_pixels_per_point(100, LayoutMode::TwoPane), 1.0);
-        assert_eq!(effective_pixels_per_point(100, LayoutMode::SinglePane), 0.95);
-        assert_eq!(effective_pixels_per_point(100, LayoutMode::Portrait), 0.90);
-        // The font-size steps (Small / Default / Large) in
-        // portrait: Large lands near the old unscaled density,
-        // Small is visibly tighter.
-        assert!((effective_pixels_per_point(85, LayoutMode::Portrait) - 0.765).abs() < 1e-6);
-        assert!((effective_pixels_per_point(115, LayoutMode::Portrait) - 1.035).abs() < 1e-6);
-        assert!((effective_pixels_per_point(115, LayoutMode::TwoPane) - 1.15).abs() < 1e-6);
+        for mode in [LayoutMode::TwoPane, LayoutMode::SinglePane, LayoutMode::Portrait] {
+            assert_eq!(mode.density_factor(), 1.0);
+            assert_eq!(effective_pixels_per_point(100, mode), 1.0);
+            assert!((effective_pixels_per_point(85, mode) - 0.85).abs() < 1e-6);
+            assert!((effective_pixels_per_point(115, mode) - 1.15).abs() < 1e-6);
+        }
     }
 
     /// Single-pane chrome: the bottom navigation bar shows on
     /// the tab screens and hides under full-screen content and
     /// on the non-tab pages (Settings here); the FAB floats
     /// only over the chat list, and only in portrait. The bar
-    /// serves every single-pane window, landscape ones
-    /// included; a two-pane window never shows it. The Updates
+    /// serves the phone shape alone: a single-pane window
+    /// under the aspect gate (landscape or a mild rectangle)
+    /// keeps its rail and never shows it; a two-pane window
+    /// never shows it either. The Updates
     /// screen parses from both of its QA flag names.
     #[test]
     fn portrait_chrome_follows_the_screen() {
@@ -4675,12 +4973,12 @@ mod tests {
         app.shell.conversation_open = true;
         assert!(!app.bottom_nav_visible(), "an open conversation hides the bar");
         assert!(!app.portrait_fab_visible());
-        // A landscape single-pane window (no portrait flag)
-        // gets the bar on its tab screens too; the FAB stays
-        // portrait-only.
+        // A single-pane window under the aspect gate (no
+        // portrait flag) keeps its rail: no bar on its tab
+        // screens, and no FAB either.
         app.shell.portrait = false;
         app.shell.conversation_open = false;
-        assert!(app.bottom_nav_visible());
+        assert!(!app.bottom_nav_visible());
         assert!(!app.portrait_fab_visible());
         app.shell.conversation_open = true;
         assert!(!app.bottom_nav_visible(), "an open conversation hides the bar");

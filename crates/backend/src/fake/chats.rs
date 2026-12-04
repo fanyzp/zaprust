@@ -285,6 +285,27 @@ pub fn scripted_chats() -> Vec<LiveChat> {
             from_history: false,
         });
     }
+    if meta_ai_fixture_enabled() {
+        chats.push(LiveChat {
+            jid: FAKE_META_AI_JID.to_owned(),
+            title: "Meta AI".to_owned(),
+            kind: LiveChatKind::Dm,
+            preview: "Mau aku bikinin juga versi hafalan 1 halaman / flashcard?".to_owned(),
+            preview_sender: None,
+            timestamp: 1_796_008_000,
+            unread: 0,
+            unread_reported: false,
+            archived: false,
+            locked: false,
+            pinned: false,
+            ephemeral_secs: 0,
+            muted: false,
+            mute_until: 0,
+            parent_jid: None,
+            is_parent: false,
+            from_history: false,
+        });
+    }
     if marathon_enabled() {
         chats.push(LiveChat {
             jid: FAKE_MARATHON_JID.to_owned(),

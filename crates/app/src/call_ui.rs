@@ -2072,7 +2072,7 @@ impl App {
                                             photo,
                                         );
                                     }
-                                    None => crate::widgets::paint_avatar(
+                                    None => crate::widgets::paint_avatar_unnamed(
                                         ui.painter(),
                                         center,
                                         radius,
@@ -2639,6 +2639,7 @@ impl App {
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
             let center = rect.center();
+            let participant_name = self.call_participant_name(call, &participant.jid);
             match self
                 .chatlist
                 .chats
@@ -2656,20 +2657,16 @@ impl App {
                         photo,
                     );
                 }
-                None => crate::widgets::paint_avatar(
+                None => crate::widgets::paint_person_avatar(
                     ui.painter(),
                     center,
                     12.0,
-                    false,
+                    &participant_name,
                     (crate::live::jid_id(&participant.jid) % 251) as u8,
                 ),
             }
             ui.add_space(SP_2);
-            ui.label(
-                RichText::new(self.call_participant_name(call, &participant.jid))
-                    .size(15.0)
-                    .color(rgb(t.text_primary)),
-            );
+            ui.label(RichText::new(participant_name).size(15.0).color(rgb(t.text_primary)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if participant.state != "connected" {
                     ui.label(RichText::new(&participant.state).size(12.0).color(rgb(t.text_faint)));
@@ -2833,11 +2830,11 @@ impl App {
                                         );
                                     }
                                     let center = egui::pos2(rect.min.x + 22.0, rect.center().y);
-                                    crate::widgets::paint_avatar(
+                                    crate::widgets::paint_person_avatar(
                                         ui.painter(),
                                         center,
                                         14.0,
-                                        false,
+                                        &member.label,
                                         (crate::live::jid_id(&member.address) % 251) as u8,
                                     );
                                     ui.painter().text(

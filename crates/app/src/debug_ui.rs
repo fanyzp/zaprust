@@ -60,6 +60,9 @@ impl App {
                 ("backend", "PairCode ready (code redacted)".to_owned(), None)
             }
             BackendEvent::Connected { .. } => ("backend", "Connected".to_owned(), None),
+            BackendEvent::MetaAiOffered { chat_jid } => {
+                ("backend", format!("MetaAiOffered {chat_jid:?}"), None)
+            }
             BackendEvent::SyncProgress { percent } => ("backend", sync_progress_summary(percent), None),
             BackendEvent::SyncCompleted => ("backend", "SyncCompleted".to_owned(), None),
             BackendEvent::ChatRenamed { .. } => ("backend", "ChatRenamed".to_owned(), None),

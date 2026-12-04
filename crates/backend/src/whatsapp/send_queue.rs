@@ -154,13 +154,14 @@ pub(super) async fn execute_chat_send_guarded(
     client: &Arc<whatsapp_rust::Client>,
     events: &EventSink,
     link_previews_enabled: bool,
+    bot_personas: super::bots::BotPersonas,
     cmd: BackendCommand,
 ) {
     let identity = queued_send_identity(&cmd);
     let client = client.clone();
     let events_owned = events.clone();
     let join = run_send_isolated(async move {
-        execute_chat_send(&client, &events_owned, link_previews_enabled, cmd).await;
+        execute_chat_send(&client, &events_owned, link_previews_enabled, &bot_personas, cmd).await;
     })
     .await;
     if let Err(join_error) = join {
@@ -208,6 +209,7 @@ pub(super) async fn execute_chat_send(
     client: &Arc<whatsapp_rust::Client>,
     events: &EventSink,
     link_previews_enabled: bool,
+    bot_personas: &super::bots::BotPersonas,
     cmd: BackendCommand,
 ) {
     match cmd {
@@ -232,7 +234,16 @@ pub(super) async fn execute_chat_send(
                     // (see `PREVIEW_TOTAL_BUDGET` in the send
                     // module), and other chats are unaffected
                     // because each chat has its own queue.
-                    let message = with_link_preview(message, &body, link_previews_enabled).await;
+                    let mut message =
+                        with_link_preview(message, &body, link_previews_enabled).await;
+                    // A send to a bot the directory offered
+                    // carries the bot's persona (see
+                    // `stamp_bot_persona`): without it the
+                    // server has no persona to answer as and
+                    // the reply's secret is never minted.
+                    if let Some(persona_id) = super::bots::persona_for(bot_personas, &chat_jid) {
+                        stamp_bot_persona(&mut message, &persona_id);
+                    }
                     match send_with_id(client, jid, message, Some(&send_id)).await {
                         Ok(sent) => events.emit(BackendEvent::MessageSent {
                             chat_jid: chat_jid.clone(),
@@ -429,6 +440,8 @@ pub(super) async fn execute_chat_send(
             sender_jid,
             from_me: _,
             is_list,
+            flavor,
+            choice_index,
             choice_id,
             choice_text,
         } => {
@@ -442,6 +455,8 @@ pub(super) async fn execute_chat_send(
                         &message_id,
                         sender_jid.as_deref(),
                         is_list,
+                        flavor,
+                        choice_index,
                         &choice_id,
                         &choice_text,
                     );
@@ -543,5 +558,6 @@ impl ChatSendQueues {
 
 use super::send::{
     outgoing_contact_message, outgoing_location_message, outgoing_text_message, send_media,
-    send_with_id, spawn_cache_warm, stamp_ephemeral, with_link_preview, OutgoingMedia,
+    send_with_id, spawn_cache_warm, stamp_bot_persona, stamp_ephemeral, with_link_preview,
+    OutgoingMedia,
 };

@@ -11,6 +11,7 @@ mod router;
 mod titlebar;
 mod viewer;
 
+pub(crate) use layout::panel_key_str;
 use titlebar::TITLEBAR_H;
 pub(crate) use viewer::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
@@ -81,11 +82,11 @@ impl eframe::App for App {
         self.shell.single_pane = mode != LayoutMode::TwoPane;
         self.shell.portrait = mode == LayoutMode::Portrait;
         // The render scale: the user's font-size preference
-        // composed with the mode's automatic density factor
-        // (the small modes step down a touch; see state.rs),
-        // applied as egui's zoom factor so it composes OVER
-        // the platform's native pixels-per-point instead of
-        // replacing it (setting the absolute
+        // composed with the mode's density factor (1.0 in
+        // every mode, so text size never depends on the mode;
+        // see state.rs), applied as egui's zoom factor so it
+        // composes OVER the platform's native pixels-per-point
+        // instead of replacing it (setting the absolute
         // pixels-per-point discarded the display's own scaling,
         // so a fractionally scaled desktop rendered at 1.0 and
         // everything read too small).
@@ -163,12 +164,14 @@ impl eframe::App for App {
             self.draw_ui_confirm(&ctx);
             return;
         }
-        if self.shell.single_pane {
-            // No rail in single-pane mode: the bottom
+        if self.shell.portrait {
+            // No rail in the phone arrangement: the bottom
             // navigation bar takes its place. The bar is drawn
-            // as an overlay after the screens, so single-pane
-            // has no rail here and the screens render
-            // full-width.
+            // as an overlay after the screens, so portrait has
+            // no rail here and the screens render full-width.
+            // Every other mode keeps the rail, single-pane
+            // included: below the phone shape the rail stays
+            // the navigation, beside the one pane on screen.
         } else {
             self.draw_rail(ui);
         }
@@ -204,6 +207,9 @@ impl eframe::App for App {
             }
         } else if self.shell.screen == Screen::Updates {
             self.draw_updates(ui);
+            if self.portrait_updates_fab_visible() {
+                self.draw_updates_fab(ui);
+            }
         } else if self.shell.screen == Screen::Settings {
             // Settings lives in the left panel in both layouts:
             // the menu list, with a picked row's page drilled

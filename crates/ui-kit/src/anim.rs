@@ -57,10 +57,18 @@ fn ease_out(t: f32) -> f32 {
     crate::motion::ease_out_cubic(f64::from(t)) as f32
 }
 
-/// Ease-out circ, the house curve for menus and popovers (see
-/// `motion::ease_out_circ`).
-fn ease_out_circ(t: f32) -> f32 {
-    crate::motion::ease_out_circ(f64::from(t)) as f32
+/// WA Web's signature easing shaped for the phase machines
+/// below (see `motion::ease_wa_signature`): the curve WA runs
+/// its menus, popovers, modals and panel transitions on.
+fn ease_wa(t: f32) -> f32 {
+    crate::motion::ease_wa_signature(f64::from(t)) as f32
+}
+
+/// WDS's press easing shaped for egui's easing slot (see
+/// `motion::ease_wa_press`): the curve WDS runs a pressed
+/// control's transform on.
+fn ease_wa_press(t: f32) -> f32 {
+    crate::motion::ease_wa_press(f64::from(t)) as f32
 }
 
 /// The pop bump curve: 0 at both ends, 1 at the midpoint, so a
@@ -121,6 +129,26 @@ pub fn press_factor(
     pressed: bool,
 ) -> f32 {
     bool_factor(ui, Id::unique(("anim_press", key)), pressed, dur::PRESS)
+}
+
+/// The pressed factor on WDS's own press motion: the PRESS span
+/// eased on the WDS press curve cubic-bezier(.2, 0, 0, 1)
+/// instead of the shared ease-out. For the press SCALE
+/// specifically (the wash keeps press_factor): WDS animates a
+/// pressed control's transform on this curve toward its press
+/// scale token. Scaled by the frame's Motion setting exactly
+/// like bool_factor (Off snaps to the resting value).
+pub fn press_scale_factor(
+    ui: &egui::Ui,
+    key: impl std::hash::Hash + std::fmt::Debug,
+    pressed: bool,
+) -> f32 {
+    let id = Id::unique(("anim_press_scale", key));
+    let scaled = (current_motion(ui).duration(f64::from(dur::PRESS) * 1000.0) / 1000.0) as f32;
+    if scaled <= 0.0 {
+        return if pressed { 1.0 } else { 0.0 };
+    }
+    ui.ctx().animate_bool_with_time_and_easing(id, pressed, scaled, ease_wa_press)
 }
 
 /// Eased factor for a switch thumb's slide between its on and
@@ -307,12 +335,16 @@ pub fn message_entrance(
     (0.15 + 0.85 * p, (1.0 - p) * crate::motion::MESSAGE_RISE_PX)
 }
 
-/// Scale for a count badge: 1.0 at rest, swelling to about 1.3
-/// mid-pop. The pop restarts on the frame `value` changes; the
-/// first sight of a badge never pops. Time based (the same
-/// pattern as `motion::Anim`) because a pop is a pulse, not a
-/// transition toward a new resting value. Requests a repaint
-/// only while the pop is running.
+/// Scale for a count badge, shaped on WA Web's own badge pop
+/// keyframe (x195q88q-B in the vendored stylesheet): the badge
+/// dips to .94, swells through 1.04 at the 60% mark, and
+/// settles at 1. (The keyframe's span is not in the vendored
+/// component chunks, so the run keeps the POP duration; only
+/// the shape is WA's.) The pop restarts on the frame `value`
+/// changes; the first sight of a badge never pops. Time based
+/// (the same pattern as `motion::Anim`) because a pop is a
+/// pulse, not a transition toward a new resting value.
+/// Requests a repaint only while the pop is running.
 pub fn pop_scale(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug, value: u32) -> f32 {
     let id = Id::unique(("anim_pop", key));
     let now = ui.input(|i| i.time);
@@ -332,17 +364,38 @@ pub fn pop_scale(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug, val
     });
     let Some(start) = start else { return 1.0 };
     // The span is seconds, like every other run in this file:
-    // dividing elapsed seconds by the millisecond constant (as
-    // this once did) stretched the pop to 260 seconds, so the
-    // badge never visibly swelled and every count change asked
-    // for repaints for minutes. Reduced shortens the span.
-    let span = current_motion(ui).duration(f64::from(dur::POP)) / 1000.0;
+    // duration() counts in the millisecond table, so the
+    // seconds constant scales up on the way in and the result
+    // scales back down, the conversion bool_factor uses. (An
+    // earlier form fed the seconds value straight in, which
+    // shrank the span to 0.00026s: the badge painted its dip
+    // for one frame and was done.) Reduced shortens the span.
+    let span = current_motion(ui).duration(f64::from(dur::POP) * 1000.0) / 1000.0;
     let p = if span <= 0.0 { 1.0 } else { ((now - start) / span) as f32 };
     if p >= 1.0 {
         return 1.0;
     }
     ui.ctx().request_repaint_after(Duration::from_millis(16));
-    1.0 + 0.30 * bump(p)
+    badge_pop_shape(p)
+}
+
+/// WA Web's badge pop keyframe as a pure shape: .94 at 0, 1.04
+/// at .6, 1 at 1, linear between the stops (CSS applies the
+/// animation's timing function across the whole run; the stops
+/// and values are the sourced part).
+fn badge_pop_shape(p: f32) -> f32 {
+    let p = p.clamp(0.0, 1.0);
+    if p >= 1.0 {
+        // The settle is exactly 1: the interpolated form
+        // (1.04 - 0.04 * ((p - 0.6) / 0.4)) lands a hair under
+        // in f32, and the keyframe's last stop is 1.
+        return 1.0;
+    }
+    if p < 0.6 {
+        0.94 + (1.04 - 0.94) * (p / 0.6)
+    } else {
+        1.04 - 0.04 * ((p - 0.6) / 0.4)
+    }
 }
 
 /// The activation pop's parameters at a Motion setting, as
@@ -481,7 +534,7 @@ struct PopupAnim {
 /// - closed and never opened (or fully exited): `None`, draw
 ///   nothing;
 /// - opening: progress runs 0 to 1 over the popup fade duration
-///   on the house circ curve;
+///   on WA Web's signature easing;
 /// - open: `Some(1.0)`;
 /// - closing: progress runs from wherever it was back to 0 over
 ///   the shorter exit duration, then `None`.
@@ -561,11 +614,11 @@ fn phase_run(
             PopupPhase::Open => 1.0,
             PopupPhase::Entering => {
                 let x = ((now - a.start) / enter).clamp(0.0, 1.0) as f32;
-                a.from + (1.0 - a.from) * ease_out_circ(x)
+                a.from + (1.0 - a.from) * ease_wa(x)
             }
             PopupPhase::Exiting => {
                 let x = ((now - a.start) / exit).clamp(0.0, 1.0) as f32;
-                a.from * (1.0 - ease_out_circ(x))
+                a.from * (1.0 - ease_wa(x))
             }
         }
     };
@@ -620,16 +673,16 @@ fn phase_run(
 }
 
 /// Applies the scale half of a popup entrance to an Area drawn
-/// this frame: its layer is scaled from 0.95 to 1.0 around
-/// `anchor` (the trigger the popup belongs to), so the popup
-/// reads as growing out of what opened it. Opacity is the
-/// caller's half (`ui.set_opacity` inside the Area). A finished
-/// run (p = 1) touches nothing.
+/// this frame: its layer is scaled from POPUP_SCALE (0.95, WA
+/// Web's popover keyframe) to 1.0 around `anchor` (the trigger
+/// the popup belongs to), so the popup reads as growing out of
+/// what opened it. Opacity is the caller's half (`ui.set_opacity`
+/// inside the Area). A finished run (p = 1) touches nothing.
 pub fn popup_transform(ctx: &egui::Context, area_id: Id, anchor: Pos2, p: f32) {
     if p >= 0.999 {
         return;
     }
-    let s = 0.95 + 0.05 * p;
+    let s = crate::motion::POPUP_SCALE + (1.0 - crate::motion::POPUP_SCALE) * p;
     let layer = egui::LayerId::new(egui::Order::Foreground, area_id);
     ctx.transform_layer_shapes(
         layer,
@@ -640,35 +693,55 @@ pub fn popup_transform(ctx: &egui::Context, area_id: Id, anchor: Pos2, p: f32) {
     );
 }
 
-/// Applies the scale half of a modal entrance to an Area drawn
-/// this frame: its layer is scaled from MODAL_SCALE (0.96) to
-/// 1.0 around `anchor`, so the modal reads as settling into
-/// place. Pair with [`modal_phase`]; a finished run (p = 1)
-/// touches nothing.
-pub fn modal_transform(ctx: &egui::Context, area_id: Id, anchor: Pos2, p: f32) {
+/// Applies the rise half of a modal entrance to an Area drawn
+/// this frame: its layer is translated down by MODAL_RISE_PX
+/// (20 px) at p = 0 and rises to rest at p = 1, WA Web's modal
+/// keyframe treatment (fade plus a 20 px rise, no scale). The
+/// caller's opacity half (`ui.set_opacity` inside the Area)
+/// runs on the same progress, and the backdrop dim follows it
+/// too, so card and dim move as one family. Pair with
+/// [`modal_phase`]; a finished run (p = 1) touches nothing. The
+/// rise is a slide, so under Reduced or Off (no slides) the
+/// modal only fades in place and this touches nothing. The
+/// `anchor` argument is kept for signature parity with the
+/// other transforms; a pure translation does not need it.
+pub fn modal_transform(ctx: &egui::Context, area_id: Id, _anchor: Pos2, p: f32) {
     if p >= 0.999 {
         return;
     }
-    let s = crate::motion::MODAL_SCALE + (1.0 - crate::motion::MODAL_SCALE) * p;
+    let motion = ctx
+        .data(|d| d.get_temp::<crate::motion::MotionSetting>(Id::unique("anim_motion_setting")))
+        .unwrap_or_default();
+    if !motion.slides() {
+        return;
+    }
     let layer = egui::LayerId::new(egui::Order::Foreground, area_id);
     ctx.transform_layer_shapes(
         layer,
         egui::emath::TSTransform {
-            translation: Vec2::new(anchor.x * (1.0 - s), anchor.y * (1.0 - s)),
-            scaling: s,
+            translation: Vec2::new(0.0, (1.0 - p) * crate::motion::MODAL_RISE_PX),
+            scaling: 1.0,
         },
     );
 }
 
-/// Applies the menu entrance: the popup scale half plus the
-/// canonical 6 px rise, so a menu fades and slides up into
-/// place at 180 ms. Pair with [`popup_phase`]; a finished run
-/// (p = 1) touches nothing.
+/// Applies the menu entrance: WA Web's menu keyframe treatment
+/// (fade, rise 8 px, scale from MENU_SCALE 0.96 to 1) over the
+/// popup FADE span. Pair with [`popup_phase`]; a finished run
+/// (p = 1) touches nothing. The scale and the rise are spatial,
+/// so under Reduced or Off (no slides) the menu only fades (the
+/// caller's opacity half) and this touches nothing.
 pub fn menu_transform(ctx: &egui::Context, area_id: Id, anchor: Pos2, p: f32) {
     if p >= 0.999 {
         return;
     }
-    let s = 0.95 + 0.05 * p;
+    let motion = ctx
+        .data(|d| d.get_temp::<crate::motion::MotionSetting>(Id::unique("anim_motion_setting")))
+        .unwrap_or_default();
+    if !motion.slides() {
+        return;
+    }
+    let s = crate::motion::MENU_SCALE + (1.0 - crate::motion::MENU_SCALE) * p;
     let layer = egui::LayerId::new(egui::Order::Foreground, area_id);
     ctx.transform_layer_shapes(
         layer,
@@ -882,6 +955,17 @@ mod tests {
         assert!((bump(0.5) - 1.0).abs() < 1e-6);
         assert!(bump(1.0).abs() < 1e-4);
         assert!(bump(0.25) > 0.0 && bump(0.25) < 1.0);
+    }
+
+    #[test]
+    fn badge_pop_shape_hits_the_wa_keyframe_stops() {
+        assert!((super::badge_pop_shape(0.0) - 0.94).abs() < 1e-6, "dips to .94 at 0");
+        assert!((super::badge_pop_shape(0.6) - 1.04).abs() < 1e-6, "peaks 1.04 at .6");
+        assert!((super::badge_pop_shape(1.0) - 1.0).abs() < 1e-6, "settles at 1");
+        assert!(super::badge_pop_shape(0.3) > 0.94 && super::badge_pop_shape(0.3) < 1.04);
+        assert!(super::badge_pop_shape(0.8) > 1.0 && super::badge_pop_shape(0.8) < 1.04);
+        assert_eq!(super::badge_pop_shape(-1.0), super::badge_pop_shape(0.0), "clamped below");
+        assert_eq!(super::badge_pop_shape(2.0), 1.0, "clamped above");
     }
 
     #[test]

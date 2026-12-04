@@ -1073,6 +1073,7 @@ mod star_pin_tests {
             passkey: None,
             passkey_ceremony: Default::default(),
             account: "Test account".to_owned(),
+            meta_ai_jid: None,
             connected_at: None,
             syncing: false,
             sync_last_activity: None,
@@ -1130,6 +1131,7 @@ mod star_pin_tests {
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
             paged_to_start: std::collections::HashSet::new(),
+            history_boundary: std::collections::HashSet::new(),
         });
         app.session.live_mode = true;
         (app, evt_tx, ctx, cmd_rx)

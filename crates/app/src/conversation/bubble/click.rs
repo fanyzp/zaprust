@@ -141,145 +141,120 @@ pub(super) fn click_action(
             // the content no handler exists for.
             None
         }
-        MessageKind::Buttons { ref buttons, .. } if !mine => {
-            // A tap on a choice chip answers the
-            // message; the chip geometry is
-            // the shared interactive layout above.
+        MessageKind::Buttons { ref buttons, ref footer, .. } if !mine => {
+            // A tap on an action row answers the
+            // message; the rows span the bubble's full
+            // width under the body and footer, at the
+            // shared action-row pitch.
             response.interact_pointer_pos().and_then(|pos| {
-                if pos.x < rect.left() + pad_x || pos.x > rect.right() - pad_x {
+                if pos.x < rect.left() || pos.x > rect.right() {
                     return None;
                 }
-                let top = rect.top() + pad_top + sender_h + quote_h + body_galley.size().y + 6.0;
+                let footer_h = if footer.is_empty() {
+                    0.0
+                } else {
+                    interactive_line_h(
+                        layout_text(ui, footer, FontId::proportional(12.0), text_color, inner_w)
+                            .size()
+                            .y,
+                    )
+                };
+                let top = rect.top()
+                    + pad_top
+                    + sender_h
+                    + quote_h
+                    + body_galley.size().y
+                    + 6.0
+                    + footer_h;
                 if pos.y < top {
                     return None;
                 }
-                let idx = ((pos.y - top) / (INTERACTIVE_CHIP_H + INTERACTIVE_GAP)) as usize;
-                let within = pos.y - top - idx as f32 * (INTERACTIVE_CHIP_H + INTERACTIVE_GAP);
-                if idx < buttons.len() && within <= INTERACTIVE_CHIP_H {
+                let idx = ((pos.y - top) / BUTTON_ROW_PITCH) as usize;
+                if idx < buttons.len() {
                     let button = &buttons[idx];
                     // A button carrying an action
                     // payload does that action; a
                     // plain button is a quick reply,
                     // answered by its wire id.
-                    Some(match &button.action {
+                    match &button.action {
                         Some(core::model::ButtonAction::Url(url)) => {
-                            BubbleAction::OpenExternal(url.clone())
+                            // A URL button opens web schemes
+                            // only. The shared opener also
+                            // admits tel:, but that allowance
+                            // exists for the call button's own
+                            // construction below; a sender's
+                            // URL value carrying tel: (or any
+                            // other scheme) must not reach a
+                            // local handler through this arm.
+                            let web = url.split_once(':').is_some_and(|(scheme, _)| {
+                                matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+                            });
+                            web.then(|| BubbleAction::OpenExternal(url.clone()))
                         }
                         Some(core::model::ButtonAction::Call(number)) => {
-                            BubbleAction::OpenExternal(format!("tel:{number}"))
+                            Some(BubbleAction::OpenExternal(format!("tel:{number}")))
                         }
                         Some(core::model::ButtonAction::CopyCode(code)) => {
-                            BubbleAction::CopyText(code.clone())
+                            Some(BubbleAction::CopyText(code.clone()))
                         }
-                        None => BubbleAction::InteractiveChoice(
+                        None => Some(BubbleAction::InteractiveChoice(
                             msg.id,
                             false,
                             button.id.clone(),
                             button.text.clone(),
-                        ),
-                    })
+                        )),
+                    }
                 } else {
                     None
                 }
             })
         }
-        MessageKind::ListMsg { ref description, ref button_label, ref sections, .. } if !mine => {
-            // A tap on a row answers with that row:
-            // walk the same stacked
-            // geometry the paint pass lays out. The
-            // walk computes a hit instead of
-            // returning early: a return inside this
-            // closure exits the whole bubble draw,
-            // which skipped the paint pass for the
-            // click's frame.
+        MessageKind::ListMsg { ref description, ref footer, .. } if !mine => {
+            // A tap on the opener row opens the
+            // selection sheet; the rows themselves live
+            // in the sheet, not in the bubble. The walk
+            // mirrors the paint pass's stack: title,
+            // description, footer, opener row.
             response.interact_pointer_pos().and_then(|pos| {
-                let mut hit = None;
-                if pos.x >= rect.left() + pad_x && pos.x <= rect.right() - pad_x {
-                    let desc_h = if description.is_empty() {
-                        0.0
-                    } else {
-                        layout_text(
-                            ui,
-                            description,
-                            FontId::proportional(12.0),
-                            text_color,
-                            inner_w,
-                        )
-                        .size()
-                        .y + 4.0
-                    };
-                    let mut y = rect.top()
-                        + pad_top
-                        + sender_h
-                        + quote_h
-                        + body_galley.size().y
-                        + desc_h
-                        + 6.0;
-                    // The button label line heads
-                    // the rows; it is not itself a
-                    // choice.
-                    if !button_label.is_empty() {
-                        let g = layout_text(
-                            ui,
-                            button_label,
-                            FontId::proportional(12.0),
-                            text_color,
-                            inner_w,
-                        );
-                        y += interactive_line_h(g.size().y);
-                    }
-                    for section in sections {
-                        if !section.title.is_empty() {
-                            let g = layout_text(
-                                ui,
-                                &section.title,
-                                FontId::proportional(12.0),
-                                text_color,
-                                inner_w,
-                            );
-                            y += interactive_line_h(g.size().y);
-                        }
-                        for row in &section.rows {
-                            let title_h = layout_text(
-                                ui,
-                                &row.title,
-                                FontId::proportional(15.0),
-                                text_color,
-                                inner_w - 16.0,
-                            )
-                            .size()
-                            .y;
-                            let desc_h = if row.description.is_empty() {
-                                0.0
-                            } else {
-                                layout_text(
-                                    ui,
-                                    &row.description,
-                                    FontId::proportional(12.0),
-                                    text_color,
-                                    inner_w - 16.0,
-                                )
-                                .size()
-                                .y
-                            };
-                            let h = list_row_h_for(title_h, desc_h);
-                            if pos.y >= y && pos.y < y + h {
-                                hit = Some(BubbleAction::InteractiveChoice(
-                                    msg.id,
-                                    true,
-                                    row.id.clone(),
-                                    row.title.clone(),
-                                ));
-                                break;
-                            }
-                            y += h;
-                        }
-                        if hit.is_some() {
-                            break;
-                        }
-                    }
+                if pos.x < rect.left() || pos.x > rect.right() {
+                    return None;
                 }
-                hit
+                let desc_h = if description.is_empty() {
+                    0.0
+                } else {
+                    crate::markdown::galley_leading_for(
+                        ui,
+                        msg.id,
+                        &core::bidi::display(description),
+                        12.0,
+                        frame.secondary,
+                        rgb(frame.t.bg_panel_alt),
+                        frame.mention_color,
+                        inner_w,
+                        None,
+                    )
+                    .size()
+                    .y + 4.0
+                };
+                let footer_h = if footer.is_empty() {
+                    0.0
+                } else {
+                    interactive_line_h(
+                        layout_text(ui, footer, FontId::proportional(12.0), text_color, inner_w)
+                            .size()
+                            .y,
+                    )
+                };
+                let top = rect.top()
+                    + pad_top
+                    + sender_h
+                    + quote_h
+                    + body_galley.size().y
+                    + desc_h
+                    + 6.0
+                    + footer_h;
+                (pos.y >= top && pos.y < top + BUTTON_ROW_PITCH)
+                    .then_some(BubbleAction::OpenListSheet(msg.id))
             })
         }
         MessageKind::Event {
@@ -360,6 +335,22 @@ pub(super) fn click_action(
                 }
                 None
             })
+        }
+        MessageKind::Text | MessageKind::System => {
+            // The link embed card rides above the body text;
+            // a click on the card opens its URL, the action
+            // the card's button-like paint promises. Clicks
+            // on the text itself stay with the text
+            // (selection), and the target still passes the
+            // shared scheme allowlist when the action lands.
+            let embed = frame.embed.as_ref()?;
+            let preview = msg.link_preview.as_ref()?;
+            let pos = response.interact_pointer_pos()?;
+            let card = Rect::from_min_size(
+                Pos2::new(rect.left() + pad_x, rect.top() + pad_top + sender_h + quote_h),
+                Vec2::new(inner_w, embed.card_h),
+            );
+            card.contains(pos).then(|| BubbleAction::OpenExternal(preview.url.clone()))
         }
         _ => None,
     }

@@ -11,7 +11,7 @@
 use super::dock::{dock_prose, dock_row, dock_separator};
 use crate::icons::Icon;
 use crate::state::{BusinessState, ProductImageState};
-use crate::theme::{rgb, SP_1, SP_2, SP_3};
+use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_4};
 use backend::{BackendCommand, LiveBusinessProfile, LiveProduct};
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};
@@ -122,18 +122,32 @@ pub(super) fn open_status(profile: &LiveBusinessProfile, now_unix: i64) -> Optio
     Some((open, summary))
 }
 
+/// What the business identity area's action circles ask
+/// the panel to do after the draw.
+#[derive(Default)]
+pub(super) struct BusinessIdentityActions {
+    /// The Share circle was clicked (the profile text is
+    /// already on the clipboard; the panel posts its notice).
+    pub share: bool,
+    /// The Add circle was clicked: open the new-contact form
+    /// prefilled with this contact, the app's add-contact
+    /// path (its save sends the SaveContact command).
+    pub add: bool,
+}
+
 /// The native identity lines under a business contact's
 /// name: the category line, then the open line in the
 /// accent colour when the business is open now, then the
-/// Share circle button the native identity area carries.
-/// Returns true on the frame the button is clicked, so
-/// the panel can post its notice.
+/// two action circles the native identity area carries,
+/// Add and Share side by side with their labels under
+/// them.
 pub(super) fn business_identity_lines(
     ui: &mut egui::Ui,
     t: Tokens,
     profile: &LiveBusinessProfile,
     share_text: &str,
-) -> bool {
+) -> BusinessIdentityActions {
+    let mut actions = BusinessIdentityActions::default();
     if !profile.categories.is_empty() {
         let names: Vec<&str> = profile.categories.iter().map(|c| c.name.as_str()).collect();
         ui.vertical_centered(|ui| {
@@ -147,44 +161,57 @@ pub(super) fn business_identity_lines(
             });
         }
     }
-    share_circle_button(ui, t, share_text)
-}
-
-/// The native Share control of the business identity area:
-/// a filled circle carrying the share glyph with its label
-/// under it, centred under the identity lines. The action
-/// is the app's existing share, unchanged: the contact's
-/// profile text lands on the clipboard through the same
-/// copy path the old section row used. Returns true on the
-/// click frame.
-fn share_circle_button(ui: &mut egui::Ui, t: Tokens, share_text: &str) -> bool {
-    let mut clicked = false;
     ui.add_space(SP_2);
     ui.vertical_centered(|ui| {
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(64.0, 72.0), egui::Sense::click());
-        let center = egui::pos2(rect.center().x, rect.top() + 24.0);
-        let base = t.bg_panel_alt;
-        let hov = crate::anim::hover_factor(ui, ("business_share_circle",), resp.hovered());
-        let fill = if hov > 0.001 {
-            core::theme::mix(base, core::theme::hover_step(base), hov)
-        } else {
-            base
-        };
-        ui.painter().circle_filled(center, 24.0, rgb(fill));
-        crate::icons::draw(ui.painter(), Icon::Share, center, 20.0, rgb(t.text_primary), rgb(fill));
-        ui.painter().text(
-            egui::pos2(rect.center().x, rect.top() + 56.0),
-            egui::Align2::CENTER_CENTER,
-            crate::i18n::t("business.share_profile"),
-            egui::FontId::proportional(12.0),
-            rgb(t.text_secondary),
-        );
-        if resp.clicked() {
-            ui.ctx().copy_text(share_text.to_owned());
-            clicked = true;
-        }
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        ui.horizontal(|ui| {
+            if identity_circle_button(ui, t, Icon::PersonAdd, "business.add", "business_add_circle")
+            {
+                actions.add = true;
+            }
+            ui.add_space(SP_4);
+            if identity_circle_button(
+                ui,
+                t,
+                Icon::Share,
+                "business.share_profile",
+                "business_share_circle",
+            ) {
+                ui.ctx().copy_text(share_text.to_owned());
+                actions.share = true;
+            }
+        });
     });
+    actions
+}
+
+/// One action circle of the business identity area: a
+/// filled disc carrying its glyph with its label under it,
+/// the native Add / Share controls. Returns true on the
+/// click frame.
+fn identity_circle_button(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: Icon,
+    label_key: &'static str,
+    anim_id: &'static str,
+) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(64.0, 76.0), egui::Sense::click());
+    let center = egui::pos2(rect.center().x, rect.top() + 26.0);
+    let base = t.bg_panel_alt;
+    let hov = crate::anim::hover_factor(ui, (anim_id,), resp.hovered());
+    let fill =
+        if hov > 0.001 { core::theme::mix(base, core::theme::hover_step(base), hov) } else { base };
+    ui.painter().circle_filled(center, 26.0, rgb(fill));
+    crate::icons::draw(ui.painter(), icon, center, 22.0, rgb(t.text_primary), rgb(fill));
+    ui.painter().text(
+        egui::pos2(rect.center().x, rect.top() + 66.0),
+        egui::Align2::CENTER_CENTER,
+        crate::i18n::t(label_key),
+        egui::FontId::proportional(12.0),
+        rgb(t.text_primary),
+    );
+    let clicked = resp.clicked();
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     clicked
 }
 
@@ -192,12 +219,13 @@ fn share_circle_button(ui: &mut egui::Ui, t: Tokens, share_text: &str) -> bool {
 /// upper-panel form: the "This is a business account." line,
 /// the open/closed status row computed from the real hours
 /// (an expander: its chevron reveals the week's hours list
-/// under the row), then description, contact lines, address,
-/// and the row that opens the catalog. The Share control
-/// lives in the identity area above (see
-/// [`business_identity_lines`]). Drawn only when the fetch
-/// answered with a profile; a contact with no business
-/// profile gets no section at all.
+/// under the row), then description, the email and website
+/// link lines, address, and the row that opens the catalog.
+/// The Add and Share circles live in the identity area
+/// above (see [`business_identity_lines`]), and the
+/// category line lives there too, under the name. Drawn
+/// only when the fetch answered with a profile; a contact
+/// with no business profile gets no section at all.
 pub(super) fn business_section(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -209,24 +237,25 @@ pub(super) fn business_section(
         return;
     };
     {
-        // The native business marker line: the info glyph on
-        // the dock's icon axis, the line on its label line.
+        // The native business marker line: the line at the
+        // prose inset, the small info glyph at the right
+        // edge.
         let width = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 42.0), egui::Sense::hover());
-        crate::icons::draw(
-            ui.painter(),
-            Icon::Info,
-            egui::pos2(rect.left() + super::dock::DOCK_ICON_X, rect.center().y),
-            20.0,
-            rgb(t.accent),
-            rgb(t.bg_panel),
-        );
         ui.painter().text(
             egui::pos2(rect.left() + super::dock::DOCK_LABEL_X, rect.center().y),
             egui::Align2::LEFT_CENTER,
             crate::i18n::t("business.this_is_business"),
             crate::theme::medium(15.0),
             rgb(t.text_primary),
+        );
+        crate::icons::draw(
+            ui.painter(),
+            Icon::Info,
+            egui::pos2(rect.right() - 14.0, rect.center().y),
+            18.0,
+            rgb(t.accent),
+            rgb(t.bg_panel),
         );
         ui.add_space(SP_1);
         if let Some((open, summary)) = open_status(&profile, crate::state::now_unix() as i64) {
@@ -272,14 +301,13 @@ pub(super) fn business_section(
             ui.add_space(SP_1);
         }
         if let Some(email) = &profile.email {
-            info_line(ui, t, email);
+            link_line(ui, t, email, &format!("mailto:{email}"));
         }
         for site in &profile.websites {
-            info_line(ui, t, site);
-        }
-        if !profile.categories.is_empty() {
-            let names: Vec<&str> = profile.categories.iter().map(|c| c.name.as_str()).collect();
-            info_line(ui, t, &names.join(", "));
+            match website_target(site) {
+                Some(target) => link_line(ui, t, site, &target),
+                None => info_line(ui, t, site),
+            }
         }
         if let Some(address) = &profile.address {
             info_line(ui, t, address);
@@ -391,6 +419,44 @@ fn hours_chevron(expanded: bool) -> Icon {
 fn info_line(ui: &mut egui::Ui, t: Tokens, text: &str) {
     dock_prose(ui, |ui| {
         ui.label(RichText::new(text).size(12.0).color(rgb(t.text_secondary)));
+    });
+}
+
+/// The OS target for one business website value, or None
+/// when the value names a scheme this surface will not
+/// hand to the OS. Only http and https open; a scheme-less
+/// value takes https. A business profile is remote data:
+/// a file: or custom scheme in it must not reach whatever
+/// local handler claims it from a single click (the chat
+/// link opener enforces the same policy). A refused value
+/// renders as plain text instead of a link.
+fn website_target(site: &str) -> Option<String> {
+    if let Some((scheme, _)) = site.split_once("://") {
+        if matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https") {
+            Some(site.to_owned())
+        } else {
+            None
+        }
+    } else {
+        Some(format!("https://{site}"))
+    }
+}
+
+/// One contact link line of the business section: the email
+/// or website in the native green link style at the prose
+/// inset, opening its target with the OS handler the way
+/// chat links open. The open runs in the background: the
+/// synchronous opener can block on a slow handler, which
+/// would freeze the draw that called it.
+fn link_line(ui: &mut egui::Ui, t: Tokens, text: &str, target: &str) {
+    dock_prose(ui, |ui| {
+        let resp = ui
+            .label(RichText::new(text).size(15.0).color(rgb(t.accent)))
+            .interact(egui::Sense::click());
+        if resp.clicked() {
+            let _ = open::that_in_background(target);
+        }
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     });
 }
 

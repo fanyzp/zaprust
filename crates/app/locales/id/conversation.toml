@@ -41,6 +41,7 @@
 "conversation.editing_message" = "Mengedit pesan"
 "conversation.type_message" = "Ketik pesan"
 "conversation.unsupported" = "Pesan ini tidak didukung"
+"conversation.list_open" = "Lihat daftar"
 "conversation.mute_8_hours" = "Senyapkan selama 8 jam"
 "conversation.mute_1_week" = "Senyapkan selama 1 minggu"
 "conversation.mute_always" = "Senyapkan selalu"
@@ -82,3 +83,9 @@
 "menu.save_to_device" = "Unduh"
 "menu.this_contact" = "kontak ini"
 "menu.report_to_admins" = "Kirim untuk ditinjau admin"
+
+# ---- notices + safety card + mark read (post-catalog additions) ----
+"conversation.history_boundary" = "Gunakan WhatsApp di telepon Anda untuk melihat pesan yang lebih lama sebelum {date}."
+"conversation.unknown_business_safety" = "Bisnis ini tidak mengetahui apakah pesannya sudah dibaca sampai Anda membalas atau menambahkannya sebagai kontak."
+"conversation.safety_block" = "Blokir"
+"conversation.safety_keep" = "Tetap gabung"

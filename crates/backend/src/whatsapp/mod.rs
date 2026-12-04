@@ -18,6 +18,7 @@ use crate::{Backend, BackendCommand, BackendConfig, EventSink};
 
 use session::run_async;
 
+mod bots;
 mod business;
 mod calls;
 mod channels;
@@ -228,17 +229,93 @@ mod tests {
     fn interactive_response_quotes_the_original() {
         // Responses quote the original through the context info.
         let jid = super::util::parse_address("10000000002@g.us").expect("jid");
-        let msg =
-            outgoing_interactive_response(&jid, "m1", Some("100@s.whatsapp.net"), false, "2", "No");
+        let msg = outgoing_interactive_response(
+            &jid,
+            "m1",
+            Some("100@s.whatsapp.net"),
+            false,
+            crate::LiveButtonsFlavor::Buttons,
+            0,
+            "2",
+            "No",
+        );
         let response = msg.buttons_response_message.as_option().expect("buttons response");
         assert_eq!(response.selected_button_id.as_deref(), Some("2"));
         let context = response.context_info.as_option().expect("context");
         assert_eq!(context.stanza_id.as_deref(), Some("m1"));
         assert_eq!(context.participant.as_deref(), Some("100@s.whatsapp.net"));
 
-        let msg = outgoing_interactive_response(&jid, "m2", None, true, "1", "09:00");
+        let msg = outgoing_interactive_response(
+            &jid,
+            "m2",
+            None,
+            true,
+            crate::LiveButtonsFlavor::Buttons,
+            0,
+            "1",
+            "09:00",
+        );
         let response = msg.list_response_message.as_option().expect("list response");
         let reply = response.single_select_reply.as_option().expect("single select reply");
         assert_eq!(reply.selected_row_id.as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn template_answer_is_a_template_button_reply() {
+        // A template quick reply answers with the template
+        // reply proto, naming the button's id, label and
+        // index, quoting the original.
+        let jid = super::util::parse_address("10000000002@s.whatsapp.net").expect("jid");
+        let msg = outgoing_interactive_response(
+            &jid,
+            "m3",
+            None,
+            false,
+            crate::LiveButtonsFlavor::Template,
+            1,
+            "status-paket",
+            "Lihat Status Paket",
+        );
+        let response =
+            msg.template_button_reply_message.as_option().expect("template button reply");
+        assert_eq!(response.selected_id.as_deref(), Some("status-paket"));
+        assert_eq!(response.selected_display_text.as_deref(), Some("Lihat Status Paket"));
+        assert_eq!(response.selected_index, Some(1));
+        let context = response.context_info.as_option().expect("context");
+        assert_eq!(context.stanza_id.as_deref(), Some("m3"));
+    }
+
+    #[test]
+    fn interactive_answer_is_an_interactive_response() {
+        // A native-flow quick reply answers with an
+        // interactive response: the picked label as its body
+        // text (the shape the receive side reads back), the
+        // quick-reply flow name and the button id in its
+        // parameters, quoting the original.
+        let jid = super::util::parse_address("10000000002@s.whatsapp.net").expect("jid");
+        let msg = outgoing_interactive_response(
+            &jid,
+            "m4",
+            None,
+            false,
+            crate::LiveButtonsFlavor::Interactive,
+            0,
+            "promo-1",
+            "Lihat Promo",
+        );
+        let response = msg.interactive_response_message.as_option().expect("interactive response");
+        let body = response.body.as_option().expect("body");
+        assert_eq!(body.text.as_deref(), Some("Lihat Promo"));
+        let Some(whatsapp_rust::prelude::wa::__buffa::oneof::message::interactive_response_message::InteractiveResponseMessage::NativeFlowResponseMessage(flow)) =
+            &response.interactive_response_message
+        else {
+            panic!("a native flow response: {response:?}");
+        };
+        assert_eq!(flow.name.as_deref(), Some("quick_reply"));
+        let params: serde_json::Value =
+            serde_json::from_str(flow.params_json.as_deref().expect("params")).expect("json");
+        assert_eq!(params["id"], "promo-1");
+        let context = response.context_info.as_option().expect("context");
+        assert_eq!(context.stanza_id.as_deref(), Some("m4"));
     }
 }

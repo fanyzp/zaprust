@@ -174,6 +174,49 @@ pub fn scripted_marathon_messages() -> Vec<LiveMessage> {
 }
 
 /// The scripted DM conversation the fake serves on link.
+/// The scripted Meta AI conversation (Meta AI fixture gate
+/// only): my prompt and the assistant's physics summary, whose
+/// formulas ride in the same `$...$` / `$$...$$` math segments
+/// the real bot's answers carry, so the app's math rendering
+/// runs against representative content.
+pub fn scripted_meta_ai_messages() -> Vec<LiveMessage> {
+    let prompt = LiveMessage::text(
+        "fake-meta-prompt-1",
+        FAKE_META_AI_JID,
+        None,
+        "Ringkasin fisika kelas 12 buat ujian besok, yang rumus-rumusnya aja",
+        1_796_007_900,
+        true,
+    );
+    let reply = LiveMessage::text(
+        "fake-meta-reply-1",
+        FAKE_META_AI_JID,
+        Some("Meta AI".to_owned()),
+        "*Ringkasan Fisika*\n\
+         \n\
+         *3. Fluida Statis*\n\
+         \u{2022} $P = P_0 + \\rho g h$, $P = F/A$\n\
+         \u{2022} Pascal: $F_1/A_1 = F_2/A_2$\n\
+         \u{2022} Archimedes: $F_A = \\rho g V_{celup}$, berat semu $= W - F_A$\n\
+         \n\
+         *4. Fluida Dinamis*\n\
+         \u{2022} Kontinuitas: $Av$ tetap, $Q = Av$\n\
+         \u{2022} Bernoulli: $P + \\frac{1}{2}\\rho v^2 + \\rho g h$ tetap\n\
+         \u{2022} Torricelli: $v = \\sqrt{2gh}$\n\
+         \n\
+         *5. Getaran / GHS*\n\
+         \u{2022} $x = A \\sin \\omega t$, $v = A\\omega \\cos \\omega t$, $a = -\\omega^2 x$\n\
+         \u{2022} Pegas: $T = 2\\pi\\sqrt{m/k}$, Bandul: $T = 2\\pi\\sqrt{L/g}$\n\
+         \n\
+         $$E = \\frac{1}{2} k A^2$$\n\
+         \n\
+         Mau aku bikinin juga versi hafalan 1 halaman / flashcard?",
+        1_796_007_960,
+        false,
+    );
+    vec![prompt, reply]
+}
+
 pub fn scripted_messages() -> Vec<LiveMessage> {
     // The poll sits after the three-photo album run: the archive
     // returns messages in timestamp order, so the scripted vector
@@ -856,21 +899,25 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
     );
     buttons.kind = crate::LiveMessageKind::Buttons {
         footer: "Choose one option; the courier sees your answer right away.".to_owned(),
+        flavor: crate::LiveButtonsFlavor::Buttons,
         buttons: vec![
             crate::LiveButton {
                 id: "1".to_owned(),
                 text: "Deliver to the front desk instead".to_owned(),
                 action: None,
+                index: 0,
             },
             crate::LiveButton {
                 id: "2".to_owned(),
                 text: "Leave it with the neighbor at number 12".to_owned(),
                 action: None,
+                index: 1,
             },
             crate::LiveButton {
                 id: "3".to_owned(),
                 text: "Reschedule to next week, same time".to_owned(),
                 action: None,
+                index: 2,
             },
         ],
     };
@@ -1046,6 +1093,7 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
                     setup on Friday and cleanup on Monday morning"
                     .to_owned(),
                 action: None,
+                index: 0,
             },
             crate::LiveButton {
                 id: "2".to_owned(),
@@ -1053,9 +1101,11 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
                     parking arrangement first"
                     .to_owned(),
                 action: None,
+                index: 1,
             },
-            crate::LiveButton { id: "3".to_owned(), text: "Cancel".to_owned(), action: None },
+            crate::LiveButton { id: "3".to_owned(), text: "Cancel".to_owned(), action: None, index: 2 },
         ],
+        flavor: crate::LiveButtonsFlavor::Buttons,
     };
     let mut list_long = LiveMessage::text(
         "fake-stress-29",
@@ -1341,11 +1391,95 @@ pub(crate) fn scripted_group_messages() -> Vec<LiveMessage> {
     );
     buttons_msg.kind = crate::LiveMessageKind::Buttons {
         footer: "Tap to answer".to_owned(),
+        flavor: crate::LiveButtonsFlavor::Buttons,
         buttons: vec![
-            crate::LiveButton { id: "1".to_owned(), text: "Yes".to_owned(), action: None },
-            crate::LiveButton { id: "2".to_owned(), text: "No".to_owned(), action: None },
-            crate::LiveButton { id: "3".to_owned(), text: "Maybe".to_owned(), action: None },
+            crate::LiveButton { id: "1".to_owned(), text: "Yes".to_owned(), action: None, index: 0 },
+            crate::LiveButton { id: "2".to_owned(), text: "No".to_owned(), action: None, index: 1 },
+            crate::LiveButton { id: "3".to_owned(), text: "Maybe".to_owned(), action: None, index: 2 },
         ],
+    };
+    // A business template message in the shape carriers send:
+    // a markdown body (its title line is a bold span) and one
+    // quick-reply button, so the formatted body and the native
+    // button row are exercisable in demo mode.
+    let mut template_msg = LiveMessage::text(
+        "fake-template-1",
+        FAKE_GROUP_JID,
+        Some("IM3".to_owned()),
+        "*ℹ️ Informasi Penggunaan Paket Kamu*\n\nDetail mengenai paket yang aktif \
+            pada nomor kamu dapat dicek melalui IM3 Official WhatsApp.\n\nInformasi \
+            mencakup nama paket, sisa kuota, masa aktif paket, benefit, dan status \
+            paket Lainnya.",
+        1_700_000_280,
+        false,
+    );
+    template_msg.kind = crate::LiveMessageKind::Buttons {
+        footer: String::new(),
+        flavor: crate::LiveButtonsFlavor::Template,
+        buttons: vec![crate::LiveButton {
+            id: "0".to_owned(),
+            text: "Lihat Status Paket".to_owned(),
+            action: None,
+            index: 0,
+        }],
+    };
+    // A native-flow interactive message: a quick reply and a
+    // link button over a markdown body.
+    let mut interactive_msg = LiveMessage::text(
+        "fake-interactive-1",
+        FAKE_GROUP_JID,
+        Some("IM3".to_owned()),
+        "Ada *promo baru* untuk nomor kamu, cek sebelum masa berlakunya habis.",
+        1_700_000_300,
+        false,
+    );
+    interactive_msg.kind = crate::LiveMessageKind::Buttons {
+        footer: String::new(),
+        flavor: crate::LiveButtonsFlavor::Interactive,
+        buttons: vec![
+            crate::LiveButton {
+                id: "promo-1".to_owned(),
+                text: "Kirim promonya".to_owned(),
+                action: None,
+                index: 0,
+            },
+            crate::LiveButton {
+                id: String::new(),
+                text: "Lihat di situs IM3".to_owned(),
+                action: Some(crate::LiveButtonAction::Url("https://www.im3.id".to_owned())),
+                index: 1,
+            },
+        ],
+    };
+    // A business list message: one opener button over priced
+    // rows, so the selection sheet is exercisable in demo mode.
+    let mut promo_list_msg = LiveMessage::text(
+        "fake-list-2",
+        FAKE_GROUP_JID,
+        Some("IM3".to_owned()),
+        "Cek berbagai paket HOT PROMO yang pas untuk mu 💛",
+        1_700_000_320,
+        false,
+    );
+    promo_list_msg.kind = crate::LiveMessageKind::ListMsg {
+        description: String::new(),
+        button_label: "Pilih Paket".to_owned(),
+        footer: String::new(),
+        sections: vec![crate::LiveListSection {
+            title: "Paket HOT PROMO".to_owned(),
+            rows: vec![
+                crate::LiveListRow {
+                    id: "fi-50".to_owned(),
+                    title: "Freedom Internet 50GB".to_owned(),
+                    description: "Rp75.000, masa aktif 30 hari".to_owned(),
+                },
+                crate::LiveListRow {
+                    id: "fi-100".to_owned(),
+                    title: "Freedom Internet 100GB".to_owned(),
+                    description: "Rp125.000, masa aktif 30 hari".to_owned(),
+                },
+            ],
+        }],
     };
     let mut list_msg = LiveMessage::text(
         "fake-list-1",
@@ -1375,7 +1509,17 @@ pub(crate) fn scripted_group_messages() -> Vec<LiveMessage> {
             ],
         }],
     };
-    vec![location, carousel, contact, event, buttons_msg, list_msg]
+    vec![
+        location,
+        carousel,
+        contact,
+        event,
+        buttons_msg,
+        list_msg,
+        template_msg,
+        interactive_msg,
+        promo_list_msg,
+    ]
 }
 
 /// The scripted older-history pages for the DM chat, keyed by
@@ -1667,6 +1811,14 @@ pub(super) fn emit_linked_script(
     if let Some(restriction) = restriction {
         events.emit(BackendEvent::AccountRestricted { restriction });
     }
+    // The bot directory's answer (Meta AI fixture only): the
+    // offer lands right after the connect, the same point the
+    // real backend's connect-time directory fetch reports it.
+    if meta_ai_fixture_enabled() {
+        events.emit(BackendEvent::MetaAiOffered {
+            chat_jid: Some(FAKE_META_AI_JID.to_owned()),
+        });
+    }
     // The fake has no catch-up to run: its scripted roster IS the
     // synced state, so the sync completes immediately, the same
     // contract the real backend's sync events give the app.
@@ -1685,6 +1837,11 @@ pub(super) fn emit_linked_script(
     }
     if marathon_enabled() {
         for msg in scripted_marathon_messages() {
+            events.emit(BackendEvent::MessageUpsert(msg));
+        }
+    }
+    if meta_ai_fixture_enabled() {
+        for msg in scripted_meta_ai_messages() {
             events.emit(BackendEvent::MessageUpsert(msg));
         }
     }
@@ -1710,6 +1867,15 @@ pub(super) fn emit_linked_script(
         for msg in scripted_business_messages() {
             events.emit(BackendEvent::MessageUpsert(msg));
         }
+        // The business chat's history transfer reported the
+        // phone still holds older messages: the boundary the
+        // app draws the "use your phone" pill from, delivered
+        // the same way the real backend's history translation
+        // delivers it.
+        events.emit(BackendEvent::HistoryBoundary {
+            chat_jid: FAKE_BIZ_JID.to_owned(),
+            more_on_phone: true,
+        });
         // The account's synced labels and quick replies, as
         // the app-state sync delivers them at connect: the
         // definitions first, then the associations.
@@ -1901,6 +2067,31 @@ pub(super) fn try_handle_messages(
                 actor: None,
             });
             defer_read_receipt(ctx.events.clone(), chat_jid.clone(), id, ts);
+            if chat_jid == FAKE_META_AI_JID {
+                // The assistant's streamed answer, the way the
+                // real backend files it: one message ID, one
+                // upsert per chunk, each chunk carrying the
+                // answer's whole text as it stands, the last
+                // chunk complete.
+                let reply_id = format!("fake-meta-stream-{}", ctx.sent_counter);
+                let chunks = [
+                    "Hukum Newton kedua: $F = ma$.",
+                    "Hukum Newton kedua: $F = ma$. Untuk pegas: $F = -k\\Delta L$, dan periodenya",
+                    "Hukum Newton kedua: $F = ma$. Untuk pegas: $F = -k\\Delta L$, dan periodenya \
+                     $T = 2\\pi\\sqrt{m/k}$.",
+                ];
+                for (i, text) in chunks.iter().enumerate() {
+                    let chunk = LiveMessage::text(
+                        reply_id.clone(),
+                        chat_jid.clone(),
+                        Some("Meta AI".to_owned()),
+                        *text,
+                        ts + 1 + i64::try_from(i).unwrap_or(0),
+                        false,
+                    );
+                    ctx.events.emit(BackendEvent::MessageUpsert(chunk));
+                }
+            }
             if chat_jid == FAKE_DM_JID {
                 // The scripted reply lives under the
                 // chat's current timer, like a real
@@ -1919,14 +2110,17 @@ pub(super) fn try_handle_messages(
                 }
                 ctx.events.emit(BackendEvent::MessageUpsert(reply));
             }
+
         }
         BackendCommand::SendInteractiveResponse {
             chat_jid,
             send_id,
-            message_id: _,
+            message_id,
             sender_jid: _,
             from_me: _,
             is_list: _,
+            flavor: _,
+            choice_index: _,
             choice_id: _,
             choice_text,
         } => {
@@ -1952,8 +2146,23 @@ pub(super) fn try_handle_messages(
                 ctx.sent_counter += 1;
                 let id = send_id;
                 let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
-                let echo =
+                let mut echo =
                     LiveMessage::text(id.clone(), chat_jid.clone(), None, choice_text, ts, true);
+                // The server's echo of an interactive answer
+                // carries the answer's quote of the original,
+                // like the wire does: name the original from
+                // the scripted roster (its sender, or the
+                // chat's title in a DM) over its body.
+                let original = scripted_messages()
+                    .into_iter()
+                    .chain(scripted_group_messages())
+                    .find(|m| m.id == message_id && m.chat_jid == chat_jid);
+                if let Some(original) = original {
+                    echo.quoted_sender = original.sender.clone().or_else(|| {
+                        scripted_chats().into_iter().find(|c| c.jid == chat_jid).map(|c| c.title)
+                    });
+                    echo.quoted_body = Some(original.body.clone());
+                }
                 ctx.events.emit(BackendEvent::MessageSent {
                     chat_jid: chat_jid.clone(),
                     message_id: id.clone(),

@@ -570,11 +570,11 @@ pub(super) fn paint_cards(
             // Render-only contact card: the contact's default
             // avatar + name + number.
             let cy = y + 21.0;
-            crate::widgets::paint_avatar(
+            crate::widgets::paint_person_avatar(
                 painter,
                 Pos2::new(x + 15.0, cy),
                 13.0,
-                false,
+                name,
                 sender_seed(name),
             );
             let g = layout_text(ui, name, body_font.clone(), text_color, inner_w - 40.0);

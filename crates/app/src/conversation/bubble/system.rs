@@ -6,31 +6,15 @@ use eframe::egui::{self, Color32, FontId};
 
 /// Interactive message geometry, shared by the
 /// measure, paint and hit-test passes so the three can never
-/// disagree: a choice chip is 30 px tall with a 4 px gap, a
-/// list row is 26 px (36 with a description line) and a
-/// section title or footer takes an 18 px line, each of
-/// those a floor that a wrapped line grows past.
-pub(super) const INTERACTIVE_CHIP_H: f32 = 30.0;
-pub(super) const INTERACTIVE_GAP: f32 = 4.0;
+/// disagree: an action row (a buttons-message choice, a list
+/// message's opener) is a 41 px pitch, a 1 px hairline over a
+/// 40 px row, spanning the bubble's full width the way the
+/// official client draws it; a footer takes an 18 px line, a
+/// floor that a wrapped line grows past.
+pub(super) const BUTTON_ROW_PITCH: f32 = 41.0;
 pub(super) const INTERACTIVE_LINE_H: f32 = 18.0;
 
-/// One list row's height for a title laid out to `title_h`
-/// and a description laid out to `desc_h` (0 when the row
-/// has none): the title, the description under it, and the
-/// row's padding, floored at the heights one-line rows have
-/// always taken (36 px with a description, 26 without). A
-/// fixed height put the description through a wrapped
-/// title's second line. Measure, paint and the hit test
-/// share this, fed by each pass's own galleys.
-pub(super) fn list_row_h_for(title_h: f32, desc_h: f32) -> f32 {
-    if desc_h > 0.0 {
-        (3.0 + title_h + desc_h + 3.0).max(36.0)
-    } else {
-        (3.0 + title_h + 3.0).max(26.0)
-    }
-}
-
-/// A single-line element of an interactive block (the open
+/// A single-line element of an interactive block (a
 /// button line, a section title, a footer) laid out to
 /// `galley_h`: its height with the line's breathing room,
 /// floored at the 18 px line these elements have always
@@ -41,61 +25,16 @@ pub(super) fn interactive_line_h(galley_h: f32) -> f32 {
 }
 
 pub(super) fn buttons_block_h(count: usize, footer_h: f32) -> f32 {
-    count as f32 * (INTERACTIVE_CHIP_H + INTERACTIVE_GAP) + footer_h
+    count as f32 * BUTTON_ROW_PITCH + footer_h
 }
 
-/// The stacked height of a list message's interactive
-/// block (the open button line, the section titles, the
-/// rows and the footer), with every element laid out at
-/// `wrap_w`, the width the paint pass will give it: a
-/// wrapped title, section line or footer grows the block
-/// instead of painting over the element below it.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn list_block_h(
-    ui: &egui::Ui,
-    sections: &[core::model::MsgListSection],
-    button_label: &str,
-    footer: &str,
-    wrap_w: f32,
-    text_color: Color32,
-    secondary: Color32,
-) -> f32 {
-    let mut h = 0.0;
-    if !button_label.is_empty() {
-        let g = layout_text(ui, button_label, FontId::proportional(12.0), text_color, wrap_w);
-        h += interactive_line_h(g.size().y);
-    }
-    for section in sections {
-        if !section.title.is_empty() {
-            let g = layout_text(ui, &section.title, FontId::proportional(12.0), secondary, wrap_w);
-            h += interactive_line_h(g.size().y);
-        }
-        for row in &section.rows {
-            let title_h =
-                layout_text(ui, &row.title, FontId::proportional(15.0), text_color, wrap_w - 16.0)
-                    .size()
-                    .y;
-            let desc_h = if row.description.is_empty() {
-                0.0
-            } else {
-                layout_text(
-                    ui,
-                    &row.description,
-                    FontId::proportional(12.0),
-                    secondary,
-                    wrap_w - 16.0,
-                )
-                .size()
-                .y
-            };
-            h += list_row_h_for(title_h, desc_h);
-        }
-    }
-    if !footer.is_empty() {
-        let g = layout_text(ui, footer, FontId::proportional(12.0), secondary, wrap_w);
-        h += interactive_line_h(g.size().y);
-    }
-    h
+/// The stacked height of a list message's in-bubble block:
+/// the footer line plus the single opener row. The sections
+/// themselves no longer stack inside the bubble (the opener
+/// opens the selection sheet, like the official client), so
+/// they contribute nothing here.
+pub(super) fn list_block_h(footer_h: f32) -> f32 {
+    footer_h + BUTTON_ROW_PITCH
 }
 
 /// Height of a photo tile of width `w` for an image of aspect

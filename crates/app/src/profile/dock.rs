@@ -686,10 +686,9 @@ pub(super) fn info_settings_rows(
         intents.open_starred = true;
     }
     // The mute toggle row sits between Starred and
-    // Disappearing on the native business contact panel; the
-    // caller passes the chat's mute state for business
-    // contacts and `None` for regular ones, whose native
-    // panel has no mute row.
+    // Disappearing on the native contact panel; the caller
+    // passes the chat's mute state, or `None` where a
+    // variant's panel carries no mute row.
     if let Some(muted) = muted {
         let bell = if muted { Icon::BellOff } else { Icon::Bell };
         if dock_toggle_row(
@@ -726,7 +725,7 @@ pub(super) fn info_settings_rows(
     )
     .clicked()
     {
-        intents.toggle_lock = true;
+        intents.open_chat_lock = true;
     }
     if dock_info_row(
         ui,
@@ -743,17 +742,31 @@ pub(super) fn info_settings_rows(
     }
 }
 
-/// The bottom action group of the native info panels:
-/// favorites, export, then the danger rows the caller picks
-/// (Delete chat for a contact, Exit group for a group). The
-/// native Add to list row is absent: this client has no chat
-/// lists to add a chat to, and a row that does nothing is
-/// worse than no row.
+/// The contact-only bottom rows' inputs: the display name
+/// the Block and Report rows carry, and the contact's
+/// current block state, which flips the Block row to its
+/// Unblock form.
+pub(crate) struct ContactRows {
+    /// The contact's display title.
+    pub name: String,
+    /// Whether the contact is currently blocked.
+    pub blocked: bool,
+}
+
+/// The bottom action group of the native info panels, in
+/// native order: favorites, Add to list (contacts only: the
+/// label checklist, this client's list flow, the same picker
+/// the chat row menu opens), export, then the red rows:
+/// Clear chat, Block and Report (contacts only, each
+/// carrying the contact's name), and the trailing danger row
+/// the caller picks (Delete chat for a contact, Exit group
+/// for a group).
 pub(super) fn info_bottom_rows(
     ui: &mut egui::Ui,
     t: Tokens,
     favorite: bool,
     danger: InfoDanger,
+    contact: Option<&ContactRows>,
     intents: &mut ProfileIntents,
 ) {
     ui.add_space(SP_2);
@@ -771,6 +784,20 @@ pub(super) fn info_bottom_rows(
     .clicked()
     {
         intents.toggle_favorite = true;
+    }
+    if contact.is_some()
+        && dock_info_row(
+            ui,
+            t,
+            Some((Icon::Label, t.text_secondary)),
+            &crate::i18n::t("profile.add_to_list"),
+            None,
+            None,
+            t.text_primary,
+        )
+        .clicked()
+    {
+        intents.open_labels = true;
     }
     if dock_info_row(
         ui,
@@ -797,6 +824,24 @@ pub(super) fn info_bottom_rows(
     .clicked()
     {
         intents.clear_chat = true;
+    }
+    if let Some(contact) = contact {
+        let block_label = crate::i18n::tf(
+            if contact.blocked { "profile.unblock_named" } else { "profile.block_named" },
+            "name",
+            &contact.name,
+        );
+        if dock_info_row(ui, t, Some((Icon::Cancel, t.danger)), &block_label, None, None, t.danger)
+            .clicked()
+        {
+            intents.toggle_block = true;
+        }
+        let report_label = crate::i18n::tf("profile.report_named", "name", &contact.name);
+        if dock_info_row(ui, t, Some((Icon::Shield, t.danger)), &report_label, None, None, t.danger)
+            .clicked()
+        {
+            intents.report = true;
+        }
     }
     match danger {
         InfoDanger::DeleteChat => {
@@ -844,18 +889,21 @@ pub(super) enum InfoDanger {
 }
 
 /// The user (DM contact) body in the native contact-info
-/// structure: the phone-number block, the contact's
-/// `@username` line when their public identity carries one,
-/// the About text when the
-/// contact carries one, the single Media, links, and docs row
-/// with its total count, the settings rows, and the bottom
-/// action group. (The native Chat theme row is deferred in
-/// this program and absent, like every unbacked row.)
+/// structure: the contact's `@username` line when their
+/// public identity carries one, the Search action (personal
+/// contacts only; a business contact's identity area above
+/// carries its Add and Share circles instead), the About
+/// text when the contact carries one, the single Media,
+/// links, and docs row with its total count, the settings
+/// rows, the groups-in-common section, and the bottom action
+/// group. The phone number itself rides the header's
+/// subtitle line, centered under the name the way native
+/// prints it. (The native Chat theme row is ruled out by the
+/// owner and absent, like every unbacked row.)
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn profile_user_body(
     ui: &mut egui::Ui,
     t: Tokens,
-    id_line: Option<&str>,
     username: Option<&str>,
     about: Option<&str>,
     counts: (usize, usize, usize),
@@ -863,14 +911,20 @@ pub(crate) fn profile_user_body(
     locked: bool,
     saved: bool,
     ephemeral_secs: u32,
-    muted: Option<bool>,
+    muted: bool,
+    business: bool,
+    common_groups: &[super::contact::CommonGroup],
+    contact: &ContactRows,
     intents: &mut ProfileIntents,
 ) {
-    if let Some(line) = id_line {
-        super::identity::phone_block(ui, t, line);
-    }
     if let Some(username) = username {
         super::identity::username_line(ui, t, username);
+    }
+    // The Search circle is the personal panel's action; a
+    // business panel carries its Add and Share circles in
+    // the identity area instead, so it is not repeated here.
+    if !business {
+        super::contact::search_action_row(ui, t, intents);
     }
     if let Some(about) = about {
         dock_card_section(ui, t, &crate::i18n::t("profile.about"), None, |ui| {
@@ -895,9 +949,18 @@ pub(crate) fn profile_user_body(
         intents.gallery = Some(crate::state::GallerySection::Media);
     }
     dock_separator(ui, t);
-    info_settings_rows(ui, t, ephemeral_secs, locked, "profile.encryption_verify", muted, intents);
+    info_settings_rows(
+        ui,
+        t,
+        ephemeral_secs,
+        locked,
+        "profile.encryption_verify",
+        Some(muted),
+        intents,
+    );
     dock_separator(ui, t);
-    info_bottom_rows(ui, t, favorite, InfoDanger::DeleteChat, intents);
+    super::contact::common_groups_section(ui, t, common_groups, intents);
+    info_bottom_rows(ui, t, favorite, InfoDanger::DeleteChat, Some(contact), intents);
     super::remove_contact::remove_contact_row(ui, t, saved, intents);
 }
 

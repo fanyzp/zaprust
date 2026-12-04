@@ -1753,6 +1753,7 @@ impl crate::state::App {
         protocol_id: Option<&str>,
     ) {
         self.session.protocol_ids.remove(&msg_id);
+        self.session.interactive_answers.remove(&msg_id);
         if let Some(session) = &mut self.session.live {
             session.photo_refs.remove(&msg_id);
             // Every per-message map goes: media refs
@@ -2094,6 +2095,7 @@ mod reaction_tests {
             passkey: None,
             passkey_ceremony: Default::default(),
             account: "Test account".to_owned(),
+            meta_ai_jid: None,
             connected_at: None,
             syncing: false,
             sync_last_activity: None,
@@ -2141,6 +2143,7 @@ mod reaction_tests {
             avatar_missing: HashMap::new(),
             avatar_requested: std::collections::HashSet::new(),
             history: HashMap::new(),
+            history_boundary: std::collections::HashSet::new(),
             channel_meta: HashMap::new(),
             channel_infos: HashMap::new(),
             server_ids: HashMap::new(),

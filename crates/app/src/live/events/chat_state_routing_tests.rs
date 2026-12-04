@@ -39,6 +39,7 @@ pub(super) fn live_app() -> (
         passkey: None,
         passkey_ceremony: Default::default(),
         account: "Test account".to_owned(),
+        meta_ai_jid: None,
         connected_at: None,
         syncing: false,
         sync_last_activity: None,
@@ -98,6 +99,7 @@ pub(super) fn live_app() -> (
         history_armed: std::collections::HashSet::new(),
         paged_chats: std::collections::HashSet::new(),
         paged_to_start: std::collections::HashSet::new(),
+        history_boundary: std::collections::HashSet::new(),
         poll_ballots: HashMap::new(),
         event_ballots: HashMap::new(),
     });
@@ -7708,7 +7710,7 @@ pub(super) fn connect_column_fits_the_minimum_window() {
         });
         out.textures_delta.clear();
         switch_rect = out.shapes.iter().find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(t) if t.galley.job.text.contains("Link with phone number") => {
+            egui::Shape::Text(t) if t.galley.job.text.contains("Log in with phone number") => {
                 Some(clipped.shape.visual_bounding_rect())
             }
             _ => None,
@@ -12859,6 +12861,10 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
         Some(NAME),
         "control: the found channel carries the long server name"
     );
+    // Since the channels discovery rework the found card
+    // paints on the Find channels page (the only place a
+    // lookup can start), so the pass opens that page.
+    app.panels.channel_find_page_open = true;
     app.settings.motion = crate::motion::MotionSetting::Off;
     app.shell.single_pane = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
@@ -13095,12 +13101,128 @@ pub(super) fn channel_info_dialog_keeps_the_invite_link_on_screen() {
     );
 }
 
+/// Clicking the channel info dialog's invite link copies
+/// it: the row used to paint as two plain labels with
+/// hover sense only, so the click the link invites did
+/// nothing. The copy lands in the frame's copied text
+/// and the confirmation notice stands.
+#[test]
+pub(super) fn channel_info_invite_link_copies_on_click() {
+    const CHANNEL_JID: &str = "120363000000000003@newsletter";
+    const NAME: &str = "City News";
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    tx.send(BackendEvent::ChatUpsert(LiveChat {
+        jid: CHANNEL_JID.to_owned(),
+        title: NAME.to_owned(),
+        kind: LiveChatKind::Channel,
+        preview: String::new(),
+        preview_sender: None,
+        timestamp: BASE_TS,
+        unread: 0,
+        unread_reported: false,
+        archived: false,
+        locked: false,
+        pinned: false,
+        ephemeral_secs: 0,
+        muted: false,
+        mute_until: 0,
+        parent_jid: None,
+        is_parent: false,
+        from_history: false,
+    }))
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let chat_id = jid_id(CHANNEL_JID);
+    app.session.live.as_mut().unwrap().channel_meta.insert(
+        CHANNEL_JID.to_owned(),
+        backend::LiveChannel {
+            jid: CHANNEL_JID.to_owned(),
+            name: NAME.to_owned(),
+            description: String::new(),
+            followers: 42,
+            verified: true,
+            role: backend::LiveChannelRole::Guest,
+            muted: false,
+            follower_muted: false,
+            invite_code: Some("WeekendBuildsDemo".to_owned()),
+            created_at: 0,
+        },
+    );
+    app.panels.channel_info_for = Some(chat_id);
+    app.settings.motion = crate::motion::MotionSetting::Off;
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    let mut out = None;
+    for _ in 0..4 {
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut pass = ctx.run_pass(input, |ctx| {
+            app.draw_channel_info_dialog(ctx);
+        });
+        pass.textures_delta.clear();
+        out = Some(pass);
+    }
+    let out = out.expect("the info dialog pass paints");
+    let invite = out
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text.contains("whatsapp.com/channel/") => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .expect("the invite link paints");
+    let at = invite.center();
+    let press = egui::RawInput {
+        screen_rect: Some(screen),
+        events: vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let mut press_out = ctx.run_pass(press, |ctx| {
+        app.draw_channel_info_dialog(ctx);
+    });
+    press_out.textures_delta.clear();
+    let release = egui::RawInput {
+        screen_rect: Some(screen),
+        events: vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let mut release_out = ctx.run_pass(release, |ctx| {
+        app.draw_channel_info_dialog(ctx);
+    });
+    release_out.textures_delta.clear();
+    let copied: Vec<&str> = release_out
+        .platform_output
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            egui::OutputCommand::CopyText(s) => Some(s.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        copied,
+        ["https://whatsapp.com/channel/WeekendBuildsDemo"],
+        "the click copies the invite link"
+    );
+    assert!(app.shell.notice.is_some(), "the copy is confirmed by a notice");
+}
+
 /// The Updates feed row ellipsizes
 /// the status preview to the FULL row budget and then
 /// appends " · {count/age subtitle}" outside that
 /// budget, so the composed snippet paints past the
-/// row's right edge (row right - 8) at 320x480 and the
-/// count/age tail is clipped off the window.
+/// row's right edge (row right - 8) in the 440-wide
+/// panel and the count/age tail is clipped off it.
 #[test]
 pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row() {
     const AUTHOR_JID: &str = "6286666666666@s.whatsapp.net";
@@ -13133,8 +13255,13 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
         "control: the author's three statuses are in the feed"
     );
     app.settings.motion = crate::motion::MotionSetting::Off;
-    app.shell.single_pane = true;
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    // The feed row under test is the desktop panel's row.
+    // Since the portrait Updates composition landed, the
+    // single-pane surface paints the phone composition
+    // (Status as a card row) instead, so this pass paints
+    // the panel form at the panel's native 440 width.
+    app.shell.single_pane = false;
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 800.0));
     let mut out = None;
     for _ in 0..4 {
         let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
@@ -13152,8 +13279,8 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
     let out = out.expect("the updates pass paints");
     let author = painted_text_rect(&out, "Status Author").expect("control: the author name paints");
     assert!(
-        author.right() <= 296.5,
-        "control: the author name ends at {:.1}, past the row's text edge (296)",
+        author.right() <= 432.5,
+        "control: the author name ends at {:.1}, past the row's text edge (432)",
         author.right()
     );
     // The composed snippet is the one painted text that
@@ -13168,11 +13295,11 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
             _ => None,
         })
         .expect("the feed row's snippet paints");
-    // Discriminating: the single-pane row spans x 16..304,
-    // so its text must end by row right - 8 (296).
+    // Discriminating: the panel row spans x 16..440,
+    // so its text must end by row right - 8 (432).
     assert!(
-        snippet.right() <= 296.5,
-        "the feed snippet ends at {:.1}, past the row's right edge minus its inset (296)",
+        snippet.right() <= 432.5,
+        "the feed snippet ends at {:.1}, past the row's right edge minus its inset (432)",
         snippet.right()
     );
 }

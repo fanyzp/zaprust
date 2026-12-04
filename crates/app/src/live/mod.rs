@@ -653,6 +653,14 @@ pub(crate) struct LiveSession {
     pub(crate) passkey_ceremony: crate::passkey::CeremonySlot,
     /// Account label reported on connect.
     pub(crate) account: String,
+    /// The Meta AI bot chat the server offers this account, as
+    /// reported by the backend's connect-time bot directory
+    /// read (`BackendEvent::MetaAiOffered`). The rail's Meta AI
+    /// entry shows only while this names a chat, and opening
+    /// the entry targets it. `None` until a directory read
+    /// reports, and after one that offers no bot: no offer, no
+    /// entry, never a chat that cannot answer.
+    pub(crate) meta_ai_jid: Option<String>,
     /// Wall-clock unix second at which the current connection
     /// came up, restamped on every (re)connect. A message stamped
     /// before it was sent while this client was offline: it
@@ -1088,6 +1096,13 @@ pub(crate) struct LiveSession {
     /// instead of re-reading a page that cannot exist. Set
     /// only from a real store answer, never guessed.
     pub(crate) paged_to_start: std::collections::HashSet<u64>,
+    /// Chats whose history transfer reported that the phone
+    /// still holds older messages beyond the transferred
+    /// window (the backend's `HistoryBoundary` event): the
+    /// stream shows the native "use your phone to see older
+    /// messages" pill at the top of these conversations until
+    /// a fetched page reports the history exhausted.
+    pub(crate) history_boundary: std::collections::HashSet<u64>,
     /// Per-voter poll ballots per numeric message ID, seeded
     /// from the archive at start and extended by every vote
     /// event. A vote replaces the voter's whole previous ballot
@@ -1922,6 +1937,15 @@ impl crate::state::App {
     }
 }
 
+/// Whether a chat address is a bot-server address (the `@bot`
+/// server). The app's Meta AI chats are flagged from the
+/// address alone: the backend only ever surfaces bots the
+/// server's directory offers this account, so a `@bot` chat in
+/// the roster is the assistant, never a lookalike contact.
+pub(crate) fn is_bot_chat(jid: &str) -> bool {
+    jid.ends_with("@bot")
+}
+
 /// Stable numeric ID for a JID (FNV-1a). The UI's model uses `u64`
 /// IDs; JIDs stay strings at the backend boundary.
 pub(crate) fn jid_id(jid: &str) -> u64 {
@@ -2431,13 +2455,59 @@ fn to_chat(live: &LiveChat) -> Chat {
         mute_until: u64::try_from(live.mute_until).unwrap_or(0),
         favorite: false,
         avatar_seed: (jid_id(&live.jid) % 251) as u8,
-        verified: false,
-        // The library surfaces no AI-contact flag; Meta's assistant
-        // is recognized by its exact chat title (documented
-        // heuristic, no address is hardcoded).
-        meta_ai: live.title.trim() == "Meta AI",
+        // A bot-server chat is Meta's assistant surface: the
+        // bot carries the verified badge in the reference
+        // client, so the chat is flagged verified with it.
+        verified: is_bot_chat(&live.jid),
+        // Bot chats live on WhatsApp's bot server; the address
+        // is the flag (the backend only ever surfaces the bots
+        // the server's directory offers this account).
+        meta_ai: is_bot_chat(&live.jid),
         community: None,
         messages: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod bot_chat_flag_tests {
+    use super::*;
+
+    fn live_chat(jid: &str, title: &str) -> LiveChat {
+        LiveChat {
+            jid: jid.to_owned(),
+            kind: backend::LiveChatKind::Dm,
+            title: title.to_owned(),
+            preview: String::new(),
+            preview_sender: None,
+            timestamp: 1_796_000_000,
+            unread: 0,
+            unread_reported: false,
+            pinned: false,
+            archived: false,
+            locked: false,
+            muted: false,
+            mute_until: 0,
+            parent_jid: None,
+            is_parent: false,
+            from_history: false,
+            ephemeral_secs: 0,
+        }
+    }
+
+    /// The Meta AI flag comes from the address, not the name:
+    /// a bot-server chat flags (and badges verified) whatever
+    /// its title says, and a contact merely NAMED "Meta AI" on
+    /// a person address never flags.
+    #[test]
+    fn bot_flagging_keys_on_the_bot_server_address() {
+        let bot = to_chat(&live_chat("867051314767696@bot", "Meta AI"));
+        assert!(bot.meta_ai);
+        assert!(bot.verified);
+        let bot_renamed = to_chat(&live_chat("867051314767696@bot", "Assistant"));
+        assert!(bot_renamed.meta_ai);
+        let lookalike = to_chat(&live_chat("10000000001@s.whatsapp.net", "Meta AI"));
+        assert!(!lookalike.meta_ai);
+        assert!(!lookalike.verified);
     }
 }
 
@@ -2575,13 +2645,19 @@ pub(crate) fn to_kind(kind: &backend::LiveMessageKind) -> MessageKind {
                 })
                 .collect(),
         },
-        backend::LiveMessageKind::Buttons { footer, buttons } => MessageKind::Buttons {
+        backend::LiveMessageKind::Buttons { footer, buttons, flavor } => MessageKind::Buttons {
             footer: footer.clone(),
+            flavor: match flavor {
+                backend::LiveButtonsFlavor::Buttons => core::model::ButtonsFlavor::Buttons,
+                backend::LiveButtonsFlavor::Template => core::model::ButtonsFlavor::Template,
+                backend::LiveButtonsFlavor::Interactive => core::model::ButtonsFlavor::Interactive,
+            },
             buttons: buttons
                 .iter()
                 .map(|b| core::model::MsgButton {
                     id: b.id.clone(),
                     text: b.text.clone(),
+                    index: b.index,
                     action: b.action.as_ref().map(|action| match action {
                         backend::LiveButtonAction::Url(url) => {
                             core::model::ButtonAction::Url(url.clone())
@@ -2675,6 +2751,23 @@ pub(crate) fn to_kind(kind: &backend::LiveMessageKind) -> MessageKind {
             MessageKind::Unsupported { label: label.clone() }
         }
         backend::LiveMessageKind::Unavailable => MessageKind::Unavailable,
+        // An official notice keeps its kind across the
+        // conversion: it renders as the notice family's
+        // centred card, never as a bubble or a plain system
+        // line.
+        backend::LiveMessageKind::Notice(kind) => MessageKind::Notice(notice_kind_of(*kind)),
+    }
+}
+
+/// The core notice kind a backend notice kind carries
+/// across the conversion (see the `Notice` arm of
+/// [`to_kind`]).
+fn notice_kind_of(kind: backend::LiveNoticeKind) -> core::model::NoticeKind {
+    match kind {
+        backend::LiveNoticeKind::Encryption => core::model::NoticeKind::Encryption,
+        backend::LiveNoticeKind::Business => core::model::NoticeKind::Business,
+        backend::LiveNoticeKind::MetaAi => core::model::NoticeKind::MetaAi,
+        backend::LiveNoticeKind::OneTimeCode => core::model::NoticeKind::OneTimeCode,
     }
 }
 

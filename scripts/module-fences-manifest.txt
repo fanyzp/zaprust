@@ -37,7 +37,7 @@ file crates/app/src/rich_ui/menus.rs 2926
 file crates/app/src/rich_ui/mod.rs 1617
 file crates/app/src/rich_ui/pickers.rs 1446
 file crates/app/src/settings/mod.rs 1754
-file crates/app/src/state/mod.rs 4967
+file crates/app/src/state/mod.rs 5056
 file crates/app/src/video.rs 2483
 file crates/backend/src/contract/commands.rs 1613
 file crates/backend/src/contract/events.rs 2144
@@ -69,6 +69,7 @@ implapp crates/app/src/chatlist/rows.rs
 implapp crates/app/src/connect.rs
 implapp crates/app/src/conversation/composer.rs
 implapp crates/app/src/conversation/mod.rs
+implapp crates/app/src/conversation/search_panel.rs
 implapp crates/app/src/conversation/stream.rs
 implapp crates/app/src/crash_ui.rs
 implapp crates/app/src/debug_ui.rs
@@ -151,7 +152,6 @@ bigfn crates/app/src/connect.rs connect_status_line 114
 bigfn crates/app/src/connect.rs draw_account_menu 303
 bigfn crates/app/src/connect.rs draw_connect 106
 bigfn crates/app/src/connect.rs draw_country_picker 154
-bigfn crates/app/src/conversation/mod.rs draw_chat_search_strip 190
 bigfn crates/app/src/conversation/mod.rs draw_conversation 438
 bigfn crates/app/src/conversation/mod.rs draw_header_menu 350
 bigfn crates/app/src/conversation/stream.rs build_stream_prepass 139
@@ -363,6 +363,7 @@ statefield PanelState channel_edit_seed_name
 statefield PanelState channel_edit_seeded_for
 statefield PanelState channel_find_open
 statefield PanelState channel_find_text
+statefield PanelState channel_follow_pending
 statefield PanelState channel_found
 statefield PanelState channel_info_for
 statefield PanelState channel_panel_notice
@@ -396,6 +397,8 @@ statefield PanelState profile_dock_overlay
 statefield PanelState profile_form_for
 statefield PanelState profile_open
 statefield PanelState profile_verify
+statefield PanelState profile_starred
+statefield PanelState profile_chat_lock
 statefield PanelState qa_community_scroll
 statefield PanelState settings_blocked_open
 statefield PanelState starred_memo
@@ -438,6 +441,7 @@ statefield SessionState event_batch
 statefield SessionState event_queue
 statefield SessionState export_rx
 statefield SessionState folder_unlocked
+statefield SessionState interactive_answers
 statefield SessionState live
 statefield SessionState live_mode
 statefield SessionState live_presence

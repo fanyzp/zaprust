@@ -612,6 +612,26 @@ impl App {
         // popups: the exit animation outlives the state.
         if let Some(choice) = self.conversation.menu_choice {
             ctx.data_mut(|d| d.insert_temp(egui::Id::unique("menu_choice_snap"), choice));
+            // A list pick draws the message's own sections,
+            // which the choice enum does not carry: snapshot
+            // them alongside, so the exit animation still has
+            // the rows after the state clears.
+            if let crate::state::MenuChoice::ListPick { msg_id, .. } = choice {
+                let data =
+                    self.conversation.conversation.iter().find(|m| m.id == msg_id).and_then(|m| {
+                        match &m.kind {
+                            core::model::MessageKind::ListMsg { sections, .. } => {
+                                Some((m.body.clone(), sections.clone()))
+                            }
+                            _ => None,
+                        }
+                    });
+                if let Some(data) = data {
+                    ctx.data_mut(|d| {
+                        d.insert_temp(egui::Id::unique("menu_choice_list"), data);
+                    });
+                }
+            }
         }
         let Some(p) = crate::anim::popup_phase(
             ctx,
@@ -631,6 +651,12 @@ impl App {
         let mut delete_pick: Option<bool> = None;
         let mut pin_pick: Option<backend::PinDuration> = None;
         let mut mute_pick: Option<crate::live::MuteChoice> = None;
+        let mut list_pick: Option<(String, String)> = None;
+        let list_data = ctx.data(|d| {
+            d.get_temp::<(String, Vec<core::model::MsgListSection>)>(egui::Id::unique(
+                "menu_choice_list",
+            ))
+        });
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;
         }
@@ -655,7 +681,14 @@ impl App {
                 }
                 let frame = self.popup_frame().fill(crate::theme::popup_fill(t));
                 show_popup(frame, t, ui, |ui| {
-                    ui.set_width(280.0);
+                    // The list sheet is wider than the menu's
+                    // own choice dialogs: its rows carry a
+                    // title and a description side by side in
+                    // one line each.
+                    ui.set_width(match choice {
+                        crate::state::MenuChoice::ListPick { .. } => 400.0,
+                        _ => 280.0,
+                    });
                     ui.add_enabled_ui(!exiting, |ui| match choice {
                         crate::state::MenuChoice::DeleteForms { .. } => {
                             ui.label(
@@ -687,6 +720,48 @@ impl App {
                         }
                         MenuChoice::PinDuration { .. } => pin_sheet(ui, t, &mut pin_pick),
                         MenuChoice::MuteDuration { .. } => mute_sheet(ui, t, &mut mute_pick),
+MenuChoice::ListPick { .. } => {
+                            // The selection sheet of a list
+                            // message: its title, then each
+                            // section's rows under the
+                            // section's own heading, read from
+                            // the snapshot taken while the
+                            // sheet was open. A pick answers
+                            // the message with that row.
+                            if let Some((title, sections)) = &list_data {
+                                ui.label(RichText::new(title).size(15.0).strong());
+                                ui.add_space(SP_2);
+                                egui::ScrollArea::vertical()
+                                    .max_height(360.0)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        for section in sections {
+                                            if !section.title.is_empty() {
+                                                ui.label(
+                                                    RichText::new(&section.title)
+                                                        .size(12.0)
+                                                        .color(rgb(t.text_faint)),
+                                                );
+                                                ui.add_space(SP_1);
+                                            }
+                                            for row in &section.rows {
+                                                if crate::widgets::menu_item_stacked(
+                                                    ui,
+                                                    t,
+                                                    &row.title,
+                                                    &row.description,
+                                                )
+                                                .clicked()
+                                                {
+                                                    list_pick =
+                                                        Some((row.id.clone(), row.title.clone()));
+                                                }
+                                            }
+                                            ui.add_space(SP_1);
+                                        }
+                                    });
+                            }
+                        }
                     });
                     ui.add_space(SP_1);
                     ui.add_enabled_ui(!exiting, |ui| {
@@ -741,6 +816,37 @@ impl App {
                         } else {
                             self.delete_for_me(msg_id);
                         }
+                    }
+                } else if cancel {
+                    self.conversation.menu_choice = None;
+                }
+            }
+            crate::state::MenuChoice::ListPick { msg_id, chat_id } => {
+                if let Some((row_id, row_title)) = list_pick {
+                    self.conversation.menu_choice = None;
+                    // Bound to the chat the sheet opened in,
+                    // like the other choices: a pick after a
+                    // chat switch dispatches nothing. The pick
+                    // is also revalidated against the live
+                    // message, like the pin pick below: the
+                    // sheet renders from a snapshot taken when
+                    // it opened, and a message revoked or
+                    // edited meanwhile must not be answered
+                    // with a row it no longer offers.
+                    if chat_id == self.chatlist.selected_chat
+                        && self.conversation.conversation.iter().any(|m| {
+                            m.id == msg_id
+                                && matches!(
+                                    &m.kind,
+                                    core::model::MessageKind::ListMsg { sections, .. }
+                                        if sections
+                                            .iter()
+                                            .flat_map(|s| &s.rows)
+                                            .any(|r| r.id == row_id)
+                                )
+                        })
+                    {
+                        self.answer_interactive(msg_id, true, row_id, row_title);
                     }
                 } else if cancel {
                     self.conversation.menu_choice = None;
@@ -1069,11 +1175,18 @@ impl App {
                             )
                             .clicked()
                         {
+                            // The draft opens empty: the
+                            // fields carry grey example hints,
+                            // and a send with real numbers the
+                            // user typed is the only way the
+                            // dialog dispatches. A prefilled
+                            // coordinate pair would send a place
+                            // the user never chose.
                             self.conversation.composer.location_draft =
                                 Some(crate::state::LocationDraft {
                                     name: String::new(),
-                                    latitude: "-6.200000".to_owned(),
-                                    longitude: "106.816666".to_owned(),
+                                    latitude: String::new(),
+                                    longitude: String::new(),
                                 });
                             close = true;
                         }
@@ -1421,6 +1534,20 @@ impl App {
             }
         }
         let step = self.panels.new_chat.step;
+        // The drill key for the panel slide, the settings
+        // shell's scheme on the shared panel family: the
+        // picker is this panel's landing at depth 1 (it
+        // drills in over the chat list's root), and the
+        // dialpad and the contact form sit one step deeper.
+        let (page_key, page_depth) = match step {
+            crate::state::NewChatStep::Picker => (crate::shell::panel_key_str("new_chat"), 1),
+            crate::state::NewChatStep::Dialpad => {
+                (crate::shell::panel_key_str("new_chat_dialpad"), 2)
+            }
+            crate::state::NewChatStep::ContactForm => {
+                (crate::shell::panel_key_str("new_chat_form"), 2)
+            }
+        };
         let panel = self
             .list_panel(root)
             .frame(
@@ -1429,102 +1556,123 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
-                // Header: back arrow, the step's title, and on
-                // the picker step the dialpad grid button at
-                // the top-right, the native construction.
-                ui.horizontal(|ui| {
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        crate::icons::Icon::ArrowBack,
-                        28.0,
-                        &crate::i18n::t("common.back"),
-                        None,
-                    )
-                    .clicked()
-                    {
+                self.with_panel_slide(ui, page_key, page_depth, |this, ui| {
+                    // Header: back arrow, the step's title, and on
+                    // the picker step the dialpad grid button at
+                    // the top-right, the native construction.
+                    ui.horizontal(|ui| {
+                        if crate::widgets::icon_button(
+                            ui,
+                            t,
+                            crate::icons::Icon::ArrowBack,
+                            28.0,
+                            &crate::i18n::t("common.back"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            if step == crate::state::NewChatStep::Picker {
+                                close = true;
+                            } else {
+                                back = true;
+                            }
+                        }
+                        let title = match step {
+                            crate::state::NewChatStep::Picker => {
+                                crate::i18n::t("chats.new_chat_title")
+                            }
+                            crate::state::NewChatStep::ContactForm => {
+                                crate::i18n::t("chats.new_contact_title")
+                            }
+                            crate::state::NewChatStep::Dialpad => {
+                                crate::i18n::t("chats.phone_number")
+                            }
+                        };
+                        ui.label(
+                            RichText::new(title)
+                                .font(crate::theme::medium(15.0))
+                                .color(rgb(t.text_primary)),
+                        );
                         if step == crate::state::NewChatStep::Picker {
-                            close = true;
-                        } else {
-                            back = true;
-                        }
-                    }
-                    let title = match step {
-                        crate::state::NewChatStep::Picker => crate::i18n::t("chats.new_chat_title"),
-                        crate::state::NewChatStep::ContactForm => {
-                            crate::i18n::t("chats.new_contact_title")
-                        }
-                        crate::state::NewChatStep::Dialpad => crate::i18n::t("chats.phone_number"),
-                    };
-                    ui.label(
-                        RichText::new(title)
-                            .font(crate::theme::medium(15.0))
-                            .color(rgb(t.text_primary)),
-                    );
-                    if step == crate::state::NewChatStep::Picker {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            // The dialpad button: a 3x3 dot grid,
-                            // painted (the bundled icon font has
-                            // no dialpad glyph in its subset).
-                            let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::splat(32.0), egui::Sense::click());
-                            let hov =
-                                crate::anim::hover_factor(ui, "new_chat_dialpad", resp.hovered());
-                            if hov > 0.001 {
-                                ui.painter().circle_filled(
-                                    rect.center(),
-                                    16.0,
-                                    crate::theme::glass_wash(
-                                        t,
-                                        t.bg_panel_alt,
-                                        (hov * 115.0) as u8,
-                                    ),
-                                );
-                            }
-                            let c = rect.center();
-                            for row in 0..3 {
-                                for col in 0..3 {
-                                    ui.painter().circle_filled(
-                                        egui::pos2(
-                                            c.x + (col as f32 - 1.0) * 7.0,
-                                            c.y + (row as f32 - 1.0) * 7.0,
-                                        ),
-                                        1.8,
-                                        rgb(t.text_primary),
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    // The dialpad button: a 3x3 dot grid,
+                                    // painted (the bundled icon font has
+                                    // no dialpad glyph in its subset).
+                                    let (rect, resp) = ui.allocate_exact_size(
+                                        Vec2::splat(32.0),
+                                        egui::Sense::click(),
                                     );
-                                }
-                            }
-                            if resp
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text(crate::i18n::t("chats.phone_number"))
-                                .clicked()
-                            {
-                                open_dialpad = true;
-                            }
-                        });
+                                    let hov = crate::anim::hover_factor(
+                                        ui,
+                                        "new_chat_dialpad",
+                                        resp.hovered(),
+                                    );
+                                    if hov > 0.001 {
+                                        ui.painter().circle_filled(
+                                            rect.center(),
+                                            16.0,
+                                            crate::theme::glass_wash(
+                                                t,
+                                                t.bg_panel_alt,
+                                                (hov * 115.0) as u8,
+                                            ),
+                                        );
+                                    }
+                                    let c = rect.center();
+                                    for row in 0..3 {
+                                        for col in 0..3 {
+                                            ui.painter().circle_filled(
+                                                egui::pos2(
+                                                    c.x + (col as f32 - 1.0) * 7.0,
+                                                    c.y + (row as f32 - 1.0) * 7.0,
+                                                ),
+                                                1.8,
+                                                rgb(t.text_primary),
+                                            );
+                                        }
+                                    }
+                                    if resp
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text(crate::i18n::t("chats.phone_number"))
+                                        .clicked()
+                                    {
+                                        open_dialpad = true;
+                                    }
+                                },
+                            );
+                        }
+                    });
+                    ui.add_space(SP_2);
+                    match step {
+                        crate::state::NewChatStep::Picker => this.new_chat_picker_body(
+                            ui,
+                            t,
+                            &mut open_group,
+                            &mut open_form,
+                            &mut open_community,
+                            &mut open_self,
+                            &mut picked,
+                            &mut lookup_username,
+                            &mut retry_username_key,
+                        ),
+                        crate::state::NewChatStep::ContactForm => {
+                            let width = ui.available_width() + 20.0;
+                            this.new_chat_form_body(
+                                ui,
+                                t,
+                                width,
+                                &mut back,
+                                &mut message,
+                                &mut save,
+                            );
+                        }
+                        crate::state::NewChatStep::Dialpad => {
+                            this.new_chat_dialpad_body(ui, t, &mut dial_start);
+                        }
                     }
                 });
-                ui.add_space(SP_2);
-                match step {
-                    crate::state::NewChatStep::Picker => self.new_chat_picker_body(
-                        ui,
-                        t,
-                        &mut open_group,
-                        &mut open_form,
-                        &mut open_community,
-                        &mut open_self,
-                        &mut picked,
-                        &mut lookup_username,
-                        &mut retry_username_key,
-                    ),
-                    crate::state::NewChatStep::ContactForm => {
-                        let width = ui.available_width() + 20.0;
-                        self.new_chat_form_body(ui, t, width, &mut back, &mut message, &mut save);
-                    }
-                    crate::state::NewChatStep::Dialpad => {
-                        self.new_chat_dialpad_body(ui, t, &mut dial_start);
-                    }
-                }
             });
         let _ = panel;
         if open_group {
@@ -1757,28 +1905,35 @@ impl App {
                 .iter()
                 .map(|contact| self.new_chat_contact_photo(ui.ctx(), contact))
                 .collect();
-            egui::ScrollArea::vertical().id_salt("new_chat_contacts").show(ui, |ui| {
-                // Alphabetical sections: '#' first (names
-                // starting with a digit or symbol, including
-                // a raw-number contact), then one section per
-                // initial letter. The list arrives sorted by
-                // name, so sections emerge in order.
-                let mut section: Option<char> = None;
-                for (contact, photo) in contacts.iter().zip(photos.iter()) {
-                    let key = new_chat_section_key(&contact.name);
-                    if section != Some(key) {
-                        section = Some(key);
-                        ui.add_space(SP_2);
-                        ui.label(
-                            RichText::new(key.to_string()).size(13.0).color(rgb(t.text_secondary)),
-                        );
-                        ui.add_space(SP_1);
+            crate::widgets::show_scroll_area_at_panel_edge(
+                ui,
+                "new_chat_contacts",
+                egui::ScrollArea::vertical(),
+                |ui| {
+                    // Alphabetical sections: '#' first (names
+                    // starting with a digit or symbol, including
+                    // a raw-number contact), then one section per
+                    // initial letter. The list arrives sorted by
+                    // name, so sections emerge in order.
+                    let mut section: Option<char> = None;
+                    for (contact, photo) in contacts.iter().zip(photos.iter()) {
+                        let key = new_chat_section_key(&contact.name);
+                        if section != Some(key) {
+                            section = Some(key);
+                            ui.add_space(SP_2);
+                            ui.label(
+                                RichText::new(key.to_string())
+                                    .size(13.0)
+                                    .color(rgb(t.text_secondary)),
+                            );
+                            ui.add_space(SP_1);
+                        }
+                        if new_chat_contact_row(ui, t, contact, *photo) {
+                            *picked = Some(contact.clone());
+                        }
                     }
-                    if new_chat_contact_row(ui, t, contact, *photo) {
-                        *picked = Some(contact.clone());
-                    }
-                }
-            });
+                },
+            );
         }
     }
 
@@ -1790,6 +1945,22 @@ impl App {
     /// through the same number lookup the contact form's
     /// Message action runs, reported through `start`.
     fn new_chat_dialpad_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        start: &mut bool,
+    ) {
+        // The whole step scrolls: input, subtitle, and the
+        // four keypad rows together are taller than the
+        // minimum window height, so without a scroll area the
+        // last row is painted past the panel and no pointer
+        // can reach it.
+        egui::ScrollArea::vertical().id_salt("new_chat_dialpad").show(ui, |ui| {
+            self.new_chat_dialpad_content(ui, t, start);
+        });
+    }
+
+    fn new_chat_dialpad_content(
         &mut self,
         ui: &mut egui::Ui,
         t: core::theme::Tokens,
@@ -2152,11 +2323,11 @@ fn new_chat_contact_row(
     if let Some(tex) = photo {
         crate::widgets::paint_photo_avatar(ui.painter(), row.avatar_center(), 25.0, tex);
     } else {
-        crate::widgets::paint_avatar(
+        crate::widgets::paint_person_avatar(
             ui.painter(),
             row.avatar_center(),
             25.0,
-            false,
+            &contact.name,
             new_chat_seed(&contact.name, &contact.phone),
         );
     }

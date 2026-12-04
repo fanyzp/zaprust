@@ -277,7 +277,7 @@ impl crate::state::App {
         let id = jid_id(jid);
         let community = self.session.chat_parents.get(&id) == Some(&id)
             || self.session.chat_parents.values().any(|parent| *parent == id)
-            || self.communities().iter().any(|c| c.announcement_chat_id == id);
+            || self.communities_real().iter().any(|c| c.announcement_chat_id == id);
         let Some(session) = &mut self.session.live else { return };
         session.avatar_requested.insert(jid.to_owned());
         // The fetch-once mark stands only when the command

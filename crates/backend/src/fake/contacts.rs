@@ -13,6 +13,14 @@ pub fn scripted_saved_contacts() -> Vec<SavedContact> {
     scripted_chats()
         .into_iter()
         .filter(|chat| chat.kind == LiveChatKind::Dm)
+        // The fixture business is a shop the account holder
+        // has not saved: its chat carries a name because the
+        // business is verified, not because it sits in the
+        // address book, and its script holds no reply from
+        // the holder. That is the state the unknown-business
+        // safety card exists for, so the fixture's saved set
+        // leaves it out.
+        .filter(|chat| !(business_fixture_enabled() && chat.jid == FAKE_BIZ_JID))
         .map(|chat| SavedContact { jid: chat.jid, name: chat.title, alt_jids: Vec::new() })
         .collect()
 }

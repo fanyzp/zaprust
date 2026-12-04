@@ -20,6 +20,54 @@ pub(crate) enum GallerySection {
     Docs,
 }
 
+/// The Find channels page's directory filter: WA Web's
+/// NewsletterDirectoryFilterType set, the menu the page's
+/// filter icon opens. The labels are the native ones
+/// (channels.filter_* in the locale).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ChannelFindFilter {
+    /// Recommended in the native enum, labelled Explore.
+    #[default]
+    Explore,
+    /// Trending in the native enum, labelled Most active.
+    MostActive,
+    Featured,
+    /// New in the native enum, labelled New.
+    New,
+    Popular,
+    /// Country in the native enum, labelled Region.
+    Region,
+}
+
+impl ChannelFindFilter {
+    /// Every filter, in the native menu's order.
+    pub(crate) const ALL: [Self; 6] =
+        [Self::Explore, Self::MostActive, Self::Featured, Self::New, Self::Popular, Self::Region];
+
+    /// Whether the channel metadata this build receives can
+    /// honour the filter. The metadata carries follower
+    /// counts and creation times, but no activity signal, no
+    /// featured flag, and no region, so Most active, Featured,
+    /// and Region cannot order anything: the menu shows them
+    /// disabled rather than offer a selection that changes
+    /// nothing.
+    pub(crate) fn supported(self) -> bool {
+        matches!(self, Self::Explore | Self::New | Self::Popular)
+    }
+
+    /// The locale key of this filter's native label.
+    pub(crate) fn label_key(self) -> &'static str {
+        match self {
+            Self::Explore => "channels.filter_explore",
+            Self::MostActive => "channels.filter_most_active",
+            Self::Featured => "channels.filter_featured",
+            Self::New => "channels.filter_new",
+            Self::Popular => "channels.filter_popular",
+            Self::Region => "channels.filter_region",
+        }
+    }
+}
+
 /// The global media hub's session state: the cross-chat
 /// Media overlay the rail's gallery entry opens. It is a
 /// session, not a screen: the overlay floats over whatever
@@ -106,6 +154,14 @@ pub(crate) struct PanelState {
     /// panel instead of the info body (opened from the info
     /// body's Encryption row).
     pub(crate) profile_verify: bool,
+    /// The profile dock is showing this chat's starred
+    /// messages instead of the info body (opened from the
+    /// info body's Starred messages row).
+    pub(crate) profile_starred: bool,
+    /// The profile dock is showing the chat lock page instead
+    /// of the info body (opened from the info body's Chat lock
+    /// row).
+    pub(crate) profile_chat_lock: bool,
     /// "My profile" editor state: the signed-in user's own name,
     /// about line and photo, seeded from settings.json at startup
     /// (extras.rs) and written back on the panel's save intent.
@@ -149,14 +205,29 @@ pub(crate) struct PanelState {
     /// back to that home while it is set and the open chat still
     /// belongs to the community.
     pub(crate) community_origin: Option<u64>,
-    /// The Channels panel's find-by-invite form is open.
-    pub(crate) channel_find_open: bool,
-    /// The Channels panel's search pill text: filters the
-    /// followed channel rows by name, the native panel's
-    /// search construction.
-    pub(crate) channel_search: String,
-    /// The find-by-invite form's input (a link or a bare code).
-    pub(crate) channel_find_text: String,
+    /// The Find channels page is open in the Channels panel:
+    /// the native discovery page the panel's Explore more
+    /// button opens.
+    pub(crate) channel_find_page_open: bool,
+    /// The Find channels page's search text: it filters the
+    /// suggested rows by name; a channel link or code runs
+    /// the invite lookup instead.
+    pub(crate) channel_find_query: String,
+    /// The Find channels page's active directory filter (the
+    /// native filter menu's selection).
+    pub(crate) channel_find_filter: ChannelFindFilter,
+    /// Whether the Find channels page is still waiting for
+    /// the channel list answer it asked for on open: the
+    /// page shows the native skeleton rows meanwhile.
+    pub(crate) channel_find_loading: bool,
+    /// Channels whose Follow command has been sent and not
+    /// yet answered by its outcome event: their Follow pill
+    /// rests disabled meanwhile, so a second click cannot
+    /// send a duplicate join request for the same channel.
+    pub(crate) channel_follow_pending: std::collections::HashSet<String>,
+    /// When the Find channels page was opened, for the
+    /// loading state's timeout fallback.
+    pub(crate) channel_find_opened_at: Option<std::time::Instant>,
     /// The channel the last invite lookup found, shown as a
     /// preview card in the Channels panel until it is followed
     /// or the form closes.
@@ -239,36 +310,44 @@ pub(crate) const DOCK_WIDTH: f32 = 360.0;
 
 /// Whether the info dock overlays the conversation zone
 /// instead of taking layout space inside it (owner ruling,
-/// 1 Dec 2026): when the zone beside the chat list cannot
-/// hold the conversation at its minimum plus the dock at
-/// its full width, the three columns do not all fit, so the
-/// dock docks over the conversation area at the zone's right
-/// edge, the chat list stays fully visible, and closing the
-/// dock returns to the conversation. At or above the sum the
-/// inline three-column layout stands. Pure, so the decision
-/// is testable without a frame.
+/// 4 Dec 2026): at desktop widths the dock is a real third
+/// column and the conversation shrinks to fit it, so the
+/// dock takes layout space whenever the zone beside the
+/// chat list can hold a conversation at its minimum at
+/// all. Only a genuinely narrow zone, one under that
+/// minimum, keeps the overlay placement (owner ruling,
+/// 1 Dec 2026): the dock docks over the conversation area
+/// at the zone's right edge, the chat list stays fully
+/// visible, and closing the dock returns to the
+/// conversation. (The first cut overlaid below the
+/// conversation minimum plus the dock width, which covered
+/// the conversation on ordinary desktop windows; the owner
+/// struck that with a live screenshot.) Pure, so the
+/// decision is testable without a frame.
 pub(crate) fn dock_overlays(zone_width: f32) -> bool {
-    zone_width < CHAT_MIN_WIDTH + DOCK_WIDTH
+    zone_width < CHAT_MIN_WIDTH
 }
 
 #[cfg(test)]
 mod dock_overlay_tests {
 
-    /// The dock overlay threshold: the dock takes layout
-    /// space only while the zone beside the list holds the
-    /// conversation at its minimum plus the dock at full
-    /// width; below that sum it docks over the conversation.
+    /// The dock overlay threshold (owner ruling, 4 Dec
+    /// 2026): the dock is a column whenever the zone beside
+    /// the list holds a conversation at its minimum, even
+    /// though the dock's share then leaves the conversation
+    /// under that minimum; only a zone under the minimum
+    /// overlays.
     #[test]
-    fn dock_overlays_below_chat_minimum_plus_dock_width() {
+    fn dock_overlays_only_below_the_chat_minimum() {
         use crate::state::{dock_overlays, CHAT_MIN_WIDTH, DOCK_WIDTH};
-        let fit = CHAT_MIN_WIDTH + DOCK_WIDTH;
-        assert!(!dock_overlays(fit), "at the sum the three columns fit inline");
-        assert!(!dock_overlays(fit + 200.0), "a wide zone keeps the inline dock");
-        assert!(dock_overlays(fit - 1.0), "one point under the sum overlays");
-        // The narrow rig band: a 1100-wide window leaves a
-        // 550-wide zone beside its 474-wide list, far under
-        // the sum, so its dock overlays.
-        assert!(dock_overlays(550.0), "the narrow band overlays");
+        assert!(!dock_overlays(CHAT_MIN_WIDTH), "at the minimum the dock is a column");
+        assert!(!dock_overlays(CHAT_MIN_WIDTH + DOCK_WIDTH), "the old overlay sum is a column now");
+        assert!(!dock_overlays(1_200.0), "a wide zone keeps the inline dock");
+        assert!(dock_overlays(CHAT_MIN_WIDTH - 1.0), "one point under the minimum overlays");
+        // The owner's live case: a desktop window whose zone
+        // held the conversation minimum but not the minimum
+        // plus the dock overlaid and covered the bubbles.
+        assert!(!dock_overlays(614.0), "a desktop zone takes the column dock");
     }
 }
 
@@ -303,6 +382,13 @@ pub(crate) struct UpdatesState {
     /// themselves appear only once it is used. Session-only,
     /// like the mute mirror beside it.
     pub(crate) muted_expanded: bool,
+    /// The portrait Updates surface's one search: whether it
+    /// is open, and its text. The search filters both sections
+    /// of the combined portrait surface (status authors and
+    /// channels), the way the phone client's Updates search
+    /// does. Session-only, like the rest of this state.
+    pub(crate) portrait_search_open: bool,
+    pub(crate) portrait_search: String,
     /// My status privacy audience mode: `contacts`, `except`
     /// or `share_with`, adopted from the account's synced
     /// status-privacy record (see `App::apply_privacy_state`)

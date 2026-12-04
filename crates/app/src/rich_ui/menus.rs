@@ -32,6 +32,8 @@ fn menu_placement(
 }
 
 use super::*;
+use crate::conversation::{mute_apply, mute_sheet, pin_sheet};
+use crate::state::MenuChoice;
 
 /// One message-info state row: the receipt's glyph from the
 /// shared icon font beside its word, never a text checkmark.
@@ -595,12 +597,10 @@ impl App {
         }
     }
 
-    /// The context menu's follow-up choice dialog: the menu's
-    /// Delete row parks here when both delete forms apply, and
-    /// its Pin row parks here to offer the pin durations. The
-    /// shape follows the official client: the menu row asks,
-    /// this dialog names each option, and picking one performs
-    /// it; Cancel and the dim around the card walk away. It
+    /// The context menu's follow-up choice dialog: the
+    /// Delete, Pin and Mute rows park here to offer their
+    /// forms and durations; picking one performs it, and
+    /// Cancel and the dim around the card walk away. It
     /// wears the confirmation modal's frame language (dim,
     /// elevated card) because it carries the same weight.
     pub(crate) fn draw_menu_choice(&mut self, ctx: &egui::Context) {
@@ -627,6 +627,7 @@ impl App {
         let mut cancel = false;
         let mut delete_pick: Option<bool> = None;
         let mut pin_pick: Option<backend::PinDuration> = None;
+        let mut mute_pick: Option<crate::live::MuteChoice> = None;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;
         }
@@ -681,31 +682,8 @@ impl App {
                                 delete_pick = Some(false);
                             }
                         }
-                        crate::state::MenuChoice::PinDuration { .. } => {
-                            ui.label(
-                                RichText::new(crate::i18n::t("menu.pin_message"))
-                                    .size(15.0)
-                                    .strong(),
-                            );
-                            ui.add_space(SP_2);
-                            for (label, duration) in [
-                                (crate::i18n::t("menu.pin_24h"), backend::PinDuration::Hours24),
-                                (crate::i18n::t("menu.pin_7d"), backend::PinDuration::Days7),
-                                (crate::i18n::t("menu.pin_30d"), backend::PinDuration::Days30),
-                            ] {
-                                if crate::widgets::menu_item_icon(
-                                    ui,
-                                    t,
-                                    Some(crate::icons::Icon::Pin),
-                                    &label,
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    pin_pick = Some(duration);
-                                }
-                            }
-                        }
+                        MenuChoice::PinDuration { .. } => pin_sheet(ui, t, &mut pin_pick),
+                        MenuChoice::MuteDuration { .. } => mute_sheet(ui, t, &mut mute_pick),
                     });
                     ui.add_space(SP_1);
                     ui.add_enabled_ui(!exiting, |ui| {
@@ -786,6 +764,7 @@ impl App {
                     self.conversation.menu_choice = None;
                 }
             }
+            MenuChoice::MuteDuration { chat_id } => mute_apply(self, chat_id, mute_pick, cancel),
         }
     }
 

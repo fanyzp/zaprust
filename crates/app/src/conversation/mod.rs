@@ -195,50 +195,28 @@ impl App {
                     // the primary text colour, so the danger
                     // treatment stays in the info panels,
                     // where native carries it.
-                    // Native order for this menu: Contact
-                    // info, Search, Disappearing messages,
-                    // Add to favorites, Export chat, Close
-                    // chat, a separator, the call rows, a
-                    // separator, Clear chat and Delete chat.
-                    // Mute is not a row here: native keeps it
-                    // in the info panels, and this client's
-                    // info dock carries the working mute row.
-                    // Rows with no real action in this client
-                    // are omitted instead of shown dead:
-                    // Select messages (this client has no
-                    // message multi-select mode for it to
-                    // enter), Chat theme (deferred by owner
-                    // decision) and Add to list (there is no
-                    // Lists feature). Pin, Lock, Labels and
-                    // Mark as unread live in the chat-list row
-                    // menu, not here.
-                    let separator = |ui: &mut egui::Ui| {
-                        ui.add_space(SP_HALF);
-                        let (r, _) = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width(), 1.0),
-                            Sense::hover(),
-                        );
-                        ui.painter().hline(
-                            r.x_range(),
-                            r.center().y,
-                            Stroke::new(1.0_f32, rgb(t.border)),
-                        );
-                        ui.add_space(SP_HALF);
-                    };
+                    // Membership and order follow the native
+                    // menu (strict re-audit P1-9, the owner's
+                    // screenshot): Contact info, Select
+                    // messages, Mute notifications,
+                    // Disappearing messages, Add to favorites,
+                    // Export chat, Clear chat, Delete chat.
+                    // Select messages is the one member not
+                    // drawn: this client has no message
+                    // multi-select mode for it to enter, so
+                    // the row is omitted instead of shown dead
+                    // (the named gap is recorded in the
+                    // re-audit fix report). Search is not a
+                    // row: it is the header's own icon. Close
+                    // chat, Send call link and New group call
+                    // are not members of this menu in the
+                    // reference and are gone.
                     row(
                         ui,
                         crate::icons::Icon::Info,
                         &crate::i18n::t("conversation.contact_info"),
                         "profile",
                     );
-                    if !is_channel {
-                        row(
-                            ui,
-                            crate::icons::Icon::Search,
-                            &crate::i18n::t("conversation.search_chat"),
-                            "search",
-                        );
-                    }
                     if is_channel {
                         let muted = channel_meta.as_ref().is_some_and(|m| m.muted);
                         if muted {
@@ -257,14 +235,17 @@ impl App {
                             );
                         }
                     } else if chat.muted {
-                        // A muted chat keeps its Unmute row
-                        // here (the state inverse); the mute
-                        // durations themselves are not menu
-                        // rows, they live in the info dock.
                         row(
                             ui,
                             crate::icons::Icon::Bell,
                             &crate::i18n::t("conversation.unmute_notifications"),
+                            "mute",
+                        );
+                    } else {
+                        row(
+                            ui,
+                            crate::icons::Icon::BellOff,
+                            &crate::i18n::t("conversation.mute_notifications"),
                             "mute",
                         );
                     }
@@ -287,28 +268,6 @@ impl App {
                             &crate::i18n::t("common.export_chat"),
                             "export",
                         );
-                        row(
-                            ui,
-                            crate::icons::Icon::Cancel,
-                            &crate::i18n::t("conversation.close_chat"),
-                            "closechat",
-                        );
-                        separator(ui);
-                        row(
-                            ui,
-                            crate::icons::Icon::Link,
-                            &crate::i18n::t("conversation.send_call_link"),
-                            "calllink",
-                        );
-                        if chat.kind == core::model::ChatKind::Group {
-                            row(
-                                ui,
-                                crate::icons::Icon::GroupAdd,
-                                &crate::i18n::t("conversation.new_group_call"),
-                                "groupcall",
-                            );
-                        }
-                        separator(ui);
                     }
                     // The destructive rows are neutral here
                     // too (see the row note above): Clear
@@ -392,11 +351,6 @@ impl App {
                 self.export_current_chat_zip();
                 close = true;
             }
-            Some("search") => {
-                self.conversation.chat_search.open = true;
-                self.conversation.chat_search.focus_armed = true;
-                close = true;
-            }
             Some("disappearing") => {
                 self.panels.profile_open = true;
                 self.shell.disappearing_open = true;
@@ -406,34 +360,27 @@ impl App {
                 self.apply_favorite(chat.id, !chat.favorite);
                 close = true;
             }
-            Some("closechat") => {
-                self.shell.conversation_open = false;
-                close = true;
-            }
-            Some("calllink") => {
-                // The call-link create dialog, the same
-                // surface the Calls panel's link row opens;
-                // it is drawn globally by the shell.
-                self.calls.link_create_open = true;
-                self.calls.link_created = None;
-                close = true;
-            }
-            Some("groupcall") => {
-                self.start_group_call_kind(false);
-                close = true;
-            }
             Some("mute") => {
-                // Unmute (the only mute row this menu still
-                // carries, for an already-muted chat): through
-                // apply_chat_action, like pin: the flip applies
-                // locally at once and, in live mode, the backend
-                // command follows, so the account's mute state
-                // changes too instead of only this window's. The
-                // detached announcement chat is covered by the
-                // same call's detached fallback (local-only, as
-                // before). Muting itself lives in the info
-                // dock's mute row.
-                self.apply_chat_action(chat.id, chat.archived, chat.pinned, false);
+                if chat.muted {
+                    // Unmute: through apply_chat_action, like
+                    // pin: the flip applies locally at once
+                    // and, in live mode, the backend command
+                    // follows, so the account's mute state
+                    // changes too instead of only this
+                    // window's. The detached announcement
+                    // chat is covered by the same call's
+                    // detached fallback (local-only, as
+                    // before).
+                    self.apply_chat_action(chat.id, chat.archived, chat.pinned, false);
+                } else {
+                    // Mute: the row parks the duration choice
+                    // (8 hours, 1 week, always) in the shared
+                    // menu-choice dialog, the official
+                    // client's shape; picking one performs it
+                    // through apply_mute_for.
+                    self.conversation.menu_choice =
+                        Some(crate::state::MenuChoice::MuteDuration { chat_id: chat.id });
+                }
                 close = true;
             }
             Some("clear") => {
@@ -1594,6 +1541,68 @@ fn header_avatar(
         crate::widgets::paint_chat_avatar_photo(ui.painter(), rect.center(), 20.0, chat, photo);
     }
     response.on_hover_text(crate::i18n::t("conversation.view_profile")).clicked()
+}
+
+/// The mute-duration choice sheet body (the header menu's
+/// Mute notifications follow-up): the three durations,
+/// each writing into the caller's pick slot. Hosted here
+/// because rich_ui/menus.rs sits at its size fence;
+/// draw_menu_choice dispatches to it.
+pub(crate) fn mute_sheet(ui: &mut egui::Ui, t: Tokens, pick: &mut Option<crate::live::MuteChoice>) {
+    ui.label(RichText::new(crate::i18n::t("conversation.mute_notifications")).size(15.0).strong());
+    ui.add_space(SP_2);
+    for (label, choice) in [
+        (crate::i18n::t("conversation.mute_8_hours"), crate::live::MuteChoice::Hours8),
+        (crate::i18n::t("conversation.mute_1_week"), crate::live::MuteChoice::Week),
+        (crate::i18n::t("conversation.mute_always"), crate::live::MuteChoice::Always),
+    ] {
+        if crate::widgets::menu_item_icon(ui, t, Some(crate::icons::Icon::BellOff), &label, None)
+            .clicked()
+        {
+            *pick = Some(choice);
+        }
+    }
+}
+
+/// The pin-duration choice sheet body (the message
+/// menu's Pin row follow-up): the three durations, each
+/// writing into the caller's pick slot. Hosted here with
+/// the mute sheet because rich_ui/menus.rs sits at its
+/// size fence; draw_menu_choice dispatches to it.
+pub(crate) fn pin_sheet(ui: &mut egui::Ui, t: Tokens, pick: &mut Option<backend::PinDuration>) {
+    ui.label(RichText::new(crate::i18n::t("menu.pin_message")).size(15.0).strong());
+    ui.add_space(SP_2);
+    for (label, duration) in [
+        (crate::i18n::t("menu.pin_24h"), backend::PinDuration::Hours24),
+        (crate::i18n::t("menu.pin_7d"), backend::PinDuration::Days7),
+        (crate::i18n::t("menu.pin_30d"), backend::PinDuration::Days30),
+    ] {
+        if crate::widgets::menu_item_icon(ui, t, Some(crate::icons::Icon::Pin), &label, None)
+            .clicked()
+        {
+            *pick = Some(duration);
+        }
+    }
+}
+
+/// Applies the mute-duration sheet's outcome: a pick
+/// clears the dialog and performs the mute on the chat
+/// the dialog names (the roster id travels with the
+/// dialog, so it performs on that chat even if the
+/// selection moved while the dialog was parked); a
+/// cancel just clears it.
+pub(crate) fn mute_apply(
+    app: &mut App,
+    chat_id: u64,
+    pick: Option<crate::live::MuteChoice>,
+    cancel: bool,
+) {
+    if let Some(choice) = pick {
+        app.conversation.menu_choice = None;
+        app.apply_mute_for(chat_id, choice);
+    } else if cancel {
+        app.conversation.menu_choice = None;
+    }
 }
 
 #[cfg(test)]

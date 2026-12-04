@@ -70,6 +70,8 @@ pub enum Icon {
     CalendarMonth,
     CalendarSearch,
     Reply,
+    OpenInNew,
+    ListBulleted,
     Copy,
     Edit,
     Delete,
@@ -209,6 +211,8 @@ pub fn glyph(icon: Icon) -> char {
         Icon::ChevronUp => '\u{e5ce}',           // expand_less
         Icon::CalendarMonth | Icon::CalendarSearch => '\u{ebcc}', // calendar_month (CalendarSearch is WDS in draw)
         Icon::Reply => '\u{e15e}',               // reply
+        Icon::OpenInNew => '\u{e89e}',           // open_in_new
+        Icon::ListBulleted => '\u{e241}',        // format_list_bulleted
         Icon::Copy => '\u{e14d}',                // content_copy
         Icon::Edit => '\u{f097}',                // edit
         Icon::Delete => '\u{e92e}',              // delete

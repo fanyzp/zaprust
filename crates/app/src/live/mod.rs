@@ -2645,8 +2645,13 @@ pub(crate) fn to_kind(kind: &backend::LiveMessageKind) -> MessageKind {
                 })
                 .collect(),
         },
-        backend::LiveMessageKind::Buttons { footer, buttons } => MessageKind::Buttons {
+        backend::LiveMessageKind::Buttons { footer, buttons, flavor } => MessageKind::Buttons {
             footer: footer.clone(),
+            flavor: match flavor {
+                backend::LiveButtonsFlavor::Buttons => core::model::ButtonsFlavor::Buttons,
+                backend::LiveButtonsFlavor::Template => core::model::ButtonsFlavor::Template,
+                backend::LiveButtonsFlavor::Interactive => core::model::ButtonsFlavor::Interactive,
+            },
             buttons: buttons
                 .iter()
                 .map(|b| core::model::MsgButton {

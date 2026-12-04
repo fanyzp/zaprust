@@ -899,6 +899,7 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
     );
     buttons.kind = crate::LiveMessageKind::Buttons {
         footer: "Choose one option; the courier sees your answer right away.".to_owned(),
+        flavor: crate::LiveButtonsFlavor::Buttons,
         buttons: vec![
             crate::LiveButton {
                 id: "1".to_owned(),
@@ -1099,6 +1100,7 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
             },
             crate::LiveButton { id: "3".to_owned(), text: "Cancel".to_owned(), action: None },
         ],
+        flavor: crate::LiveButtonsFlavor::Buttons,
     };
     let mut list_long = LiveMessage::text(
         "fake-stress-29",
@@ -1384,11 +1386,92 @@ pub(crate) fn scripted_group_messages() -> Vec<LiveMessage> {
     );
     buttons_msg.kind = crate::LiveMessageKind::Buttons {
         footer: "Tap to answer".to_owned(),
+        flavor: crate::LiveButtonsFlavor::Buttons,
         buttons: vec![
             crate::LiveButton { id: "1".to_owned(), text: "Yes".to_owned(), action: None },
             crate::LiveButton { id: "2".to_owned(), text: "No".to_owned(), action: None },
             crate::LiveButton { id: "3".to_owned(), text: "Maybe".to_owned(), action: None },
         ],
+    };
+    // A business template message in the shape carriers send:
+    // a markdown body (its title line is a bold span) and one
+    // quick-reply button, so the formatted body and the native
+    // button row are exercisable in demo mode.
+    let mut template_msg = LiveMessage::text(
+        "fake-template-1",
+        FAKE_GROUP_JID,
+        Some("IM3".to_owned()),
+        "*ℹ️ Informasi Penggunaan Paket Kamu*\n\nDetail mengenai paket yang aktif \
+            pada nomor kamu dapat dicek melalui IM3 Official WhatsApp.\n\nInformasi \
+            mencakup nama paket, sisa kuota, masa aktif paket, benefit, dan status \
+            paket Lainnya.",
+        1_700_000_280,
+        false,
+    );
+    template_msg.kind = crate::LiveMessageKind::Buttons {
+        footer: String::new(),
+        flavor: crate::LiveButtonsFlavor::Template,
+        buttons: vec![crate::LiveButton {
+            id: "0".to_owned(),
+            text: "Lihat Status Paket".to_owned(),
+            action: None,
+        }],
+    };
+    // A native-flow interactive message: a quick reply and a
+    // link button over a markdown body.
+    let mut interactive_msg = LiveMessage::text(
+        "fake-interactive-1",
+        FAKE_GROUP_JID,
+        Some("IM3".to_owned()),
+        "Ada *promo baru* untuk nomor kamu, cek sebelum masa berlakunya habis.",
+        1_700_000_300,
+        false,
+    );
+    interactive_msg.kind = crate::LiveMessageKind::Buttons {
+        footer: String::new(),
+        flavor: crate::LiveButtonsFlavor::Interactive,
+        buttons: vec![
+            crate::LiveButton {
+                id: "promo-1".to_owned(),
+                text: "Kirim promonya".to_owned(),
+                action: None,
+            },
+            crate::LiveButton {
+                id: String::new(),
+                text: "Lihat di situs IM3".to_owned(),
+                action: Some(crate::LiveButtonAction::Url("https://www.im3.id".to_owned())),
+            },
+        ],
+    };
+    // A business list message: one opener button over priced
+    // rows, so the selection sheet is exercisable in demo mode.
+    let mut promo_list_msg = LiveMessage::text(
+        "fake-list-2",
+        FAKE_GROUP_JID,
+        Some("IM3".to_owned()),
+        "Cek berbagai paket HOT PROMO yang pas untuk mu 💛",
+        1_700_000_320,
+        false,
+    );
+    promo_list_msg.kind = crate::LiveMessageKind::ListMsg {
+        description: String::new(),
+        button_label: "Pilih Paket".to_owned(),
+        footer: String::new(),
+        sections: vec![crate::LiveListSection {
+            title: "Paket HOT PROMO".to_owned(),
+            rows: vec![
+                crate::LiveListRow {
+                    id: "fi-50".to_owned(),
+                    title: "Freedom Internet 50GB".to_owned(),
+                    description: "Rp75.000, masa aktif 30 hari".to_owned(),
+                },
+                crate::LiveListRow {
+                    id: "fi-100".to_owned(),
+                    title: "Freedom Internet 100GB".to_owned(),
+                    description: "Rp125.000, masa aktif 30 hari".to_owned(),
+                },
+            ],
+        }],
     };
     let mut list_msg = LiveMessage::text(
         "fake-list-1",
@@ -1418,7 +1501,17 @@ pub(crate) fn scripted_group_messages() -> Vec<LiveMessage> {
             ],
         }],
     };
-    vec![location, carousel, contact, event, buttons_msg, list_msg]
+    vec![
+        location,
+        carousel,
+        contact,
+        event,
+        buttons_msg,
+        list_msg,
+        template_msg,
+        interactive_msg,
+        promo_list_msg,
+    ]
 }
 
 /// The scripted older-history pages for the DM chat, keyed by
@@ -2014,10 +2107,12 @@ pub(super) fn try_handle_messages(
         BackendCommand::SendInteractiveResponse {
             chat_jid,
             send_id,
-            message_id: _,
+            message_id,
             sender_jid: _,
             from_me: _,
             is_list: _,
+            flavor: _,
+            choice_index: _,
             choice_id: _,
             choice_text,
         } => {
@@ -2043,8 +2138,23 @@ pub(super) fn try_handle_messages(
                 ctx.sent_counter += 1;
                 let id = send_id;
                 let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
-                let echo =
+                let mut echo =
                     LiveMessage::text(id.clone(), chat_jid.clone(), None, choice_text, ts, true);
+                // The server's echo of an interactive answer
+                // carries the answer's quote of the original,
+                // like the wire does: name the original from
+                // the scripted roster (its sender, or the
+                // chat's title in a DM) over its body.
+                let original = scripted_messages()
+                    .into_iter()
+                    .chain(scripted_group_messages())
+                    .find(|m| m.id == message_id && m.chat_jid == chat_jid);
+                if let Some(original) = original {
+                    echo.quoted_sender = original.sender.clone().or_else(|| {
+                        scripted_chats().into_iter().find(|c| c.jid == chat_jid).map(|c| c.title)
+                    });
+                    echo.quoted_body = Some(original.body.clone());
+                }
                 ctx.events.emit(BackendEvent::MessageSent {
                     chat_jid: chat_jid.clone(),
                     message_id: id.clone(),

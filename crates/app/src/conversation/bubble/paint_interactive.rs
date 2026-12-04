@@ -110,13 +110,27 @@ pub(super) fn paint_interactive(
                 }
             }
         }
-        MessageKind::Buttons { footer, buttons } => {
-            // Body text, then one chip per button (row
-            // 19). On a received message the chips are the
-            // answer control, painted in the accent; on my
-            // own they are static labels, because there is
-            // nothing to answer.
-            let g = layout_text(ui, body_text, body_font.clone(), text_color, inner_w);
+        MessageKind::Buttons { footer, buttons, .. } => {
+            // Body text in the markdown path (the plain
+            // layout showed the raw markers), the footer,
+            // then one native action row per button: a
+            // hairline over a full-bubble-width row, the
+            // button's icon and label centred in the accent.
+            // On a received message the rows are the answer
+            // control; on my own they are static labels,
+            // because there is nothing to answer.
+            let g = crate::markdown::galley_leading_for_mentions(
+                ui,
+                msg.id,
+                body_text,
+                crate::theme::TEXT_BODY,
+                text_color,
+                rgb(t.bg_panel_alt),
+                mention_color,
+                inner_w,
+                Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                &frame.layout.mention_spans,
+            );
             let body_h = g.size().y;
             let highlights = crate::conversation::selection::highlights_for(ui, msg.id);
             if !highlights.is_empty() {
@@ -131,48 +145,51 @@ pub(super) fn paint_interactive(
             crate::conversation::selection::register(ui, msg.id, &g, Pos2::new(x, y), body_text);
             painter.galley(Pos2::new(x, y), g, text_color);
             let mut cy = y + body_h + 6.0;
-            for button in buttons {
-                let chip =
-                    Rect::from_min_size(Pos2::new(x, cy), Vec2::new(inner_w, INTERACTIVE_CHIP_H));
-                // One inner card, fill only: inner cards
-                // take no border stroke in either direction;
-                // the fill step is the depth.
-                painter.rect_filled(chip, CornerRadius::same(8), inner_card_fill(t, mine));
-                let label_color = if mine { secondary } else { rgb(t.accent) };
-                // One line per chip, ellipsized to the
-                // chip: a wrapped label painted past the
-                // chip's fixed height into the next one.
-                let label = ellipsize_lines(
-                    ui,
-                    &button.text,
-                    FontId::proportional(15.0),
-                    inner_w - 16.0,
-                    1,
-                );
-                let g = layout_text(
-                    ui,
-                    &label,
-                    FontId::proportional(15.0),
-                    label_color,
-                    inner_w - 16.0,
-                );
-                let gx = x + ((inner_w - g.size().x) / 2.0).max(0.0);
-                let gy = cy + ((INTERACTIVE_CHIP_H - g.size().y) / 2.0).max(0.0);
-                painter.galley(Pos2::new(gx, gy), g, label_color);
-                cy += INTERACTIVE_CHIP_H + INTERACTIVE_GAP;
-            }
             if !footer.is_empty() {
                 let g =
                     layout_text(ui, footer, FontId::proportional(12.0), rgb(t.text_faint), inner_w);
+                let line_h = interactive_line_h(g.size().y);
                 painter.galley(Pos2::new(x, cy + 2.0), g, rgb(t.text_faint));
+                cy += line_h;
+            }
+            let label_color = if mine { secondary } else { rgb(t.accent) };
+            for button in buttons {
+                cy += paint_action_row(
+                    ui,
+                    painter,
+                    frame,
+                    x,
+                    inner_w,
+                    cy,
+                    button_icon(button),
+                    &button.text,
+                    label_color,
+                    !mine,
+                );
             }
         }
-        MessageKind::ListMsg { description, button_label, footer, sections } => {
-            // Title, description, then the sections of
-            // rows. On a received message the
-            // rows are the answer control; on my own they
-            // are static text.
-            let g = layout_text(ui, body_text, body_font.clone(), text_color, inner_w);
+        MessageKind::ListMsg { description, button_label, footer, .. } => {
+            // Title and description in the markdown path,
+            // the footer, then the single opener row: a
+            // hairline over a full-bubble-width row with the
+            // list icon and the label centred in the accent.
+            // The sections live behind the opener, in the
+            // selection sheet, the way the official client
+            // keeps them; they no longer stack inside the
+            // bubble. On my own message the row is a static
+            // label.
+            let g = crate::markdown::galley_leading_for_mentions(
+                ui,
+                msg.id,
+                body_text,
+                crate::theme::TEXT_BODY,
+                text_color,
+                rgb(t.bg_panel_alt),
+                mention_color,
+                inner_w,
+                Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                &frame.layout.mention_spans,
+            );
             let body_h = g.size().y;
             let highlights = crate::conversation::selection::highlights_for(ui, msg.id);
             if !highlights.is_empty() {
@@ -188,78 +205,43 @@ pub(super) fn paint_interactive(
             painter.galley(Pos2::new(x, y), g, text_color);
             let mut cy = y + body_h;
             if !description.is_empty() {
-                let g =
-                    layout_text(ui, description, FontId::proportional(12.0), secondary, inner_w);
+                let g = crate::markdown::galley_leading_for(
+                    ui,
+                    msg.id,
+                    &core::bidi::display(description),
+                    12.0,
+                    secondary,
+                    rgb(t.bg_panel_alt),
+                    mention_color,
+                    inner_w,
+                    None,
+                );
                 let desc_h = g.size().y;
                 cy += 4.0;
                 painter.galley(Pos2::new(x, cy), g, secondary);
                 cy += desc_h;
             }
             cy += 6.0;
-            if !button_label.is_empty() {
-                let g = layout_text(
-                    ui,
-                    button_label,
-                    FontId::proportional(12.0),
-                    rgb(t.accent),
-                    inner_w,
-                );
-                let line_h = interactive_line_h(g.size().y);
-                painter.galley(Pos2::new(x, cy + 1.0), g, rgb(t.accent));
-                cy += line_h;
-            }
-            for section in sections {
-                if !section.title.is_empty() {
-                    let g = layout_text(
-                        ui,
-                        &section.title,
-                        FontId::proportional(12.0),
-                        rgb(t.text_faint),
-                        inner_w,
-                    );
-                    let line_h = interactive_line_h(g.size().y);
-                    painter.galley(Pos2::new(x, cy + 2.0), g, rgb(t.text_faint));
-                    cy += line_h;
-                }
-                for row in &section.rows {
-                    let title_g = layout_text(
-                        ui,
-                        &row.title,
-                        FontId::proportional(15.0),
-                        text_color,
-                        inner_w - 16.0,
-                    );
-                    let title_h = title_g.size().y;
-                    let desc_g = if row.description.is_empty() {
-                        None
-                    } else {
-                        Some(layout_text(
-                            ui,
-                            &row.description,
-                            FontId::proportional(12.0),
-                            secondary,
-                            inner_w - 16.0,
-                        ))
-                    };
-                    let desc_h = desc_g.as_ref().map_or(0.0, |g| g.size().y);
-                    let h = list_row_h_for(title_h, desc_h);
-                    // The row card paints in both directions:
-                    // the same content never floats on the
-                    // bubble in one direction and sits on a
-                    // card in the other.
-                    let row_rect = Rect::from_min_size(Pos2::new(x, cy), Vec2::new(inner_w, h));
-                    painter.rect_filled(row_rect, CornerRadius::same(8), inner_card_fill(t, mine));
-                    painter.galley(Pos2::new(x + 8.0, cy + 3.0), title_g, text_color);
-                    if let Some(g) = desc_g {
-                        painter.galley(Pos2::new(x + 8.0, cy + 3.0 + title_h), g, secondary);
-                    }
-                    cy += h;
-                }
-            }
             if !footer.is_empty() {
                 let g =
                     layout_text(ui, footer, FontId::proportional(12.0), rgb(t.text_faint), inner_w);
+                let line_h = interactive_line_h(g.size().y);
                 painter.galley(Pos2::new(x, cy + 2.0), g, rgb(t.text_faint));
+                cy += line_h;
+            }
+            if !button_label.is_empty() {
+                paint_action_row(
+                    ui,
+                    painter,
+                    frame,
+                    x,
+                    inner_w,
+                    cy,
+                    crate::icons::Icon::ListBulleted,
+                    button_label,
+                    if mine { secondary } else { rgb(t.accent) },
+                    !mine,
+                );
             }
         }
         MessageKind::Unsupported { .. } => {
@@ -278,4 +260,73 @@ pub(super) fn paint_interactive(
         }
         _ => {}
     }
+}
+
+/// The icon a button row carries, by what activating the
+/// button does: a quick reply wears the reply arrow, a link
+/// button the open-in-new arrow, a call button the phone, a
+/// copy button the copy glyph. All four are the icon set's
+/// own glyphs, the same ones the rest of the app draws.
+fn button_icon(button: &core::model::MsgButton) -> crate::icons::Icon {
+    match &button.action {
+        None => crate::icons::Icon::Reply,
+        Some(core::model::ButtonAction::Url(_)) => crate::icons::Icon::OpenInNew,
+        Some(core::model::ButtonAction::Call(_)) => crate::icons::Icon::Phone,
+        Some(core::model::ButtonAction::CopyCode(_)) => crate::icons::Icon::Copy,
+    }
+}
+
+/// Paints one native action row at `cy` and returns its
+/// pitch: a hairline across the bubble's full width over a
+/// row whose icon and label sit centred as one group, the
+/// official client's button anatomy. A live row (a received
+/// message's) washes under the pointer and offers the hand
+/// cursor; the hit test in the click pass walks the same
+/// pitch, so what paints is what answers.
+#[allow(clippy::too_many_arguments)]
+fn paint_action_row(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    frame: &BubbleFrame,
+    x: f32,
+    inner_w: f32,
+    cy: f32,
+    icon: crate::icons::Icon,
+    label: &str,
+    color: Color32,
+    live: bool,
+) -> f32 {
+    let t = frame.t;
+    let bubble_left = x - frame.pad_x;
+    let bubble_w = inner_w + 2.0 * frame.pad_x;
+    let row =
+        Rect::from_min_size(Pos2::new(bubble_left, cy), Vec2::new(bubble_w, BUTTON_ROW_PITCH));
+    if live && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| row.contains(p)) {
+        painter.rect_filled(row, 0.0, rgb(t.bg_panel_alt));
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    painter.hline(
+        bubble_left..=bubble_left + bubble_w,
+        cy + 0.5,
+        egui::Stroke::new(1.0, rgb(t.border)),
+    );
+    // One line per row, ellipsized to the row: a wrapped
+    // label painted past the row's fixed height into the
+    // next one.
+    let label = ellipsize_lines(ui, label, FontId::proportional(15.0), bubble_w - 72.0, 1);
+    let g = layout_text(ui, &label, FontId::proportional(15.0), color, bubble_w - 72.0);
+    let group_w = 20.0 + 6.0 + g.size().x;
+    let gx = bubble_left + ((bubble_w - group_w) / 2.0).max(0.0);
+    let center_y = cy + BUTTON_ROW_PITCH / 2.0 + 0.5;
+    let bg = rgb(if frame.mine { t.bubble_out } else { t.bubble_in });
+    crate::icons::draw(
+        painter,
+        icon,
+        Pos2::new(gx + 10.0, center_y),
+        crate::icons::SIZE_MENU,
+        color,
+        bg,
+    );
+    painter.galley(Pos2::new(gx + 26.0, center_y - g.size().y / 2.0), g, color);
+    BUTTON_ROW_PITCH
 }

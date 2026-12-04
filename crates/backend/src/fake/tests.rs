@@ -257,6 +257,8 @@ fn group_long_tail_surface_is_scripted() {
             sender_jid: Some(FAKE_DM_JID.to_owned()),
             from_me: false,
             is_list: false,
+            flavor: crate::LiveButtonsFlavor::Buttons,
+            choice_index: 0,
             choice_id: "1".to_owned(),
             choice_text: "Yes".to_owned(),
         })

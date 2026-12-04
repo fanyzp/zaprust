@@ -612,6 +612,26 @@ impl App {
         // popups: the exit animation outlives the state.
         if let Some(choice) = self.conversation.menu_choice {
             ctx.data_mut(|d| d.insert_temp(egui::Id::unique("menu_choice_snap"), choice));
+            // A list pick draws the message's own sections,
+            // which the choice enum does not carry: snapshot
+            // them alongside, so the exit animation still has
+            // the rows after the state clears.
+            if let crate::state::MenuChoice::ListPick { msg_id, .. } = choice {
+                let data =
+                    self.conversation.conversation.iter().find(|m| m.id == msg_id).and_then(|m| {
+                        match &m.kind {
+                            core::model::MessageKind::ListMsg { sections, .. } => {
+                                Some((m.body.clone(), sections.clone()))
+                            }
+                            _ => None,
+                        }
+                    });
+                if let Some(data) = data {
+                    ctx.data_mut(|d| {
+                        d.insert_temp(egui::Id::unique("menu_choice_list"), data);
+                    });
+                }
+            }
         }
         let Some(p) = crate::anim::popup_phase(
             ctx,
@@ -631,6 +651,12 @@ impl App {
         let mut delete_pick: Option<bool> = None;
         let mut pin_pick: Option<backend::PinDuration> = None;
         let mut mute_pick: Option<crate::live::MuteChoice> = None;
+        let mut list_pick: Option<(String, String)> = None;
+        let list_data = ctx.data(|d| {
+            d.get_temp::<(String, Vec<core::model::MsgListSection>)>(egui::Id::unique(
+                "menu_choice_list",
+            ))
+        });
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;
         }
@@ -655,7 +681,14 @@ impl App {
                 }
                 let frame = self.popup_frame().fill(crate::theme::popup_fill(t));
                 show_popup(frame, t, ui, |ui| {
-                    ui.set_width(280.0);
+                    // The list sheet is wider than the menu's
+                    // own choice dialogs: its rows carry a
+                    // title and a description side by side in
+                    // one line each.
+                    ui.set_width(match choice {
+                        crate::state::MenuChoice::ListPick { .. } => 400.0,
+                        _ => 280.0,
+                    });
                     ui.add_enabled_ui(!exiting, |ui| match choice {
                         crate::state::MenuChoice::DeleteForms { .. } => {
                             ui.label(
@@ -687,6 +720,48 @@ impl App {
                         }
                         MenuChoice::PinDuration { .. } => pin_sheet(ui, t, &mut pin_pick),
                         MenuChoice::MuteDuration { .. } => mute_sheet(ui, t, &mut mute_pick),
+MenuChoice::ListPick { .. } => {
+                            // The selection sheet of a list
+                            // message: its title, then each
+                            // section's rows under the
+                            // section's own heading, read from
+                            // the snapshot taken while the
+                            // sheet was open. A pick answers
+                            // the message with that row.
+                            if let Some((title, sections)) = &list_data {
+                                ui.label(RichText::new(title).size(15.0).strong());
+                                ui.add_space(SP_2);
+                                egui::ScrollArea::vertical()
+                                    .max_height(360.0)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        for section in sections {
+                                            if !section.title.is_empty() {
+                                                ui.label(
+                                                    RichText::new(&section.title)
+                                                        .size(12.0)
+                                                        .color(rgb(t.text_faint)),
+                                                );
+                                                ui.add_space(SP_1);
+                                            }
+                                            for row in &section.rows {
+                                                if crate::widgets::menu_item_stacked(
+                                                    ui,
+                                                    t,
+                                                    &row.title,
+                                                    &row.description,
+                                                )
+                                                .clicked()
+                                                {
+                                                    list_pick =
+                                                        Some((row.id.clone(), row.title.clone()));
+                                                }
+                                            }
+                                            ui.add_space(SP_1);
+                                        }
+                                    });
+                            }
+                        }
                     });
                     ui.add_space(SP_1);
                     ui.add_enabled_ui(!exiting, |ui| {
@@ -741,6 +816,19 @@ impl App {
                         } else {
                             self.delete_for_me(msg_id);
                         }
+                    }
+                } else if cancel {
+                    self.conversation.menu_choice = None;
+                }
+            }
+            crate::state::MenuChoice::ListPick { msg_id, chat_id } => {
+                if let Some((row_id, row_title)) = list_pick {
+                    self.conversation.menu_choice = None;
+                    // Bound to the chat the sheet opened in,
+                    // like the other choices: a pick after a
+                    // chat switch dispatches nothing.
+                    if chat_id == self.chatlist.selected_chat {
+                        self.answer_interactive(msg_id, true, row_id, row_title);
                     }
                 } else if cancel {
                     self.conversation.menu_choice = None;

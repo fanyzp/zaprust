@@ -1459,9 +1459,10 @@ fn hydrated_template_becomes_buttons_with_button_actions() {
     msg.template_message = MessageField::some(template);
 
     let (kind, _) = classify_message(&msg);
-    let LiveMessageKind::Buttons { footer, buttons } = &kind else {
+    let LiveMessageKind::Buttons { footer, buttons, flavor } = &kind else {
         panic!("a hydrated template is a buttons message, got {kind:?}");
     };
+    assert_eq!(*flavor, crate::LiveButtonsFlavor::Template);
     assert_eq!(footer, "Arrives today");
     assert_eq!(buttons.len(), 3);
     assert_eq!(buttons[0].id, "track");
@@ -1475,6 +1476,71 @@ fn hydrated_template_becomes_buttons_with_button_actions() {
     assert_eq!(
         body_for(&kind, false, structured_text(&msg).as_deref()),
         "Your parcel is out for delivery"
+    );
+}
+
+/// A native-flow interactive message classifies as a
+/// Buttons message of the interactive flavor: its quick
+/// reply keeps its wire id, its link and call buttons carry
+/// their actions, and a button kind this build does not
+/// know (a flow opener) is skipped rather than offered
+/// dead. Before this arm existed the payload's buttons were
+/// dropped in translation and only the body survived.
+#[test]
+fn native_flow_interactive_keeps_its_buttons() {
+    use whatsapp_rust::prelude::wa::__buffa::oneof::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    let flow_button = |name: &str, params: serde_json::Value| {
+        let mut button =
+            wa::message::interactive_message::native_flow_message::NativeFlowButton::default();
+        button.name = Some(name.to_owned());
+        button.button_params_json = Some(params.to_string());
+        button
+    };
+    let mut flow = wa::message::interactive_message::NativeFlowMessage::default();
+    flow.buttons = vec![
+        flow_button(
+            "quick_reply",
+            serde_json::json!({"display_text": "Lihat Status Paket", "id": "0"}),
+        ),
+        flow_button(
+            "cta_url",
+            serde_json::json!({"display_text": "Lihat di situs IM3", "url": "https://www.im3.id"}),
+        ),
+        flow_button(
+            "cta_call",
+            serde_json::json!({"display_text": "Hubungi kami", "phone_number": "+6281234567890"}),
+        ),
+        flow_button("complete", serde_json::json!({"display_text": "Buka formulir"})),
+    ];
+    let mut interactive = wa::message::InteractiveMessage::default();
+    let mut body = wa::message::interactive_message::Body::default();
+    body.text = Some("Informasi penggunaan paket kamu".to_owned());
+    interactive.body = MessageField::some(body);
+    let mut footer = wa::message::interactive_message::Footer::default();
+    footer.text = Some("IM3 Official".to_owned());
+    interactive.footer = MessageField::some(footer);
+    interactive.interactive_message = Some(InteractiveOneof::NativeFlowMessage(Box::new(flow)));
+    let mut msg = wa::Message::default();
+    msg.interactive_message = MessageField::some(interactive);
+
+    let (kind, _) = classify_message(&msg);
+    let LiveMessageKind::Buttons { footer, buttons, flavor } = &kind else {
+        panic!("a native-flow message is a buttons message, got {kind:?}");
+    };
+    assert_eq!(*flavor, crate::LiveButtonsFlavor::Interactive);
+    assert_eq!(footer, "IM3 Official");
+    assert_eq!(buttons.len(), 3, "the flow opener is skipped: {buttons:?}");
+    assert_eq!(buttons[0].id, "0");
+    assert_eq!(buttons[0].text, "Lihat Status Paket");
+    assert_eq!(buttons[0].action, None, "a quick reply is answered by id");
+    assert_eq!(
+        buttons[1].action,
+        Some(crate::LiveButtonAction::Url("https://www.im3.id".to_owned()))
+    );
+    assert_eq!(buttons[2].action, Some(crate::LiveButtonAction::Call("+6281234567890".to_owned())));
+    assert_eq!(
+        body_for(&kind, false, structured_text(&msg).as_deref()),
+        "Informasi penggunaan paket kamu"
     );
 }
 

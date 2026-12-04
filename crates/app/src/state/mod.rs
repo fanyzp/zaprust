@@ -841,6 +841,13 @@ pub(crate) enum MenuChoice {
     /// chat even if the selection moved while the dialog was
     /// parked.
     MuteDuration { chat_id: u64 },
+    /// Pick one row of this list message: the dialog names
+    /// the message's sections and rows (read back from the
+    /// message at draw time), and picking a row answers the
+    /// message with it. Opened from the bubble's opener row,
+    /// not from the context menu; the chat binds the same
+    /// way as the other choices.
+    ListPick { msg_id: u64, chat_id: u64 },
 }
 
 /// stores one of these in `App::ui_confirm`; the modal names

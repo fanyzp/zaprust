@@ -1344,6 +1344,17 @@ impl App {
                 BubbleAction::InteractiveChoice(id, is_list, choice_id, choice_text) => {
                     self.answer_interactive(id, is_list, choice_id, choice_text);
                 }
+                BubbleAction::OpenListSheet(id) => {
+                    // The list message's opener row parks
+                    // the pick in the choice dialog, bound to
+                    // this chat the way the menu's own choices
+                    // bind: a pick after a chat switch
+                    // dispatches nothing.
+                    self.conversation.menu_choice = Some(crate::state::MenuChoice::ListPick {
+                        msg_id: id,
+                        chat_id: self.chatlist.selected_chat,
+                    });
+                }
                 BubbleAction::Rsvp(id, response) => {
                     let guests = self.conversation.event_guests.get(&id).copied().unwrap_or(0);
                     self.respond_event(id, response, Some(guests));
@@ -2223,10 +2234,8 @@ fn iter_estimate(conversation: &[Message], first: usize, len: usize) -> f32 {
         core::model::MessageKind::Contact { .. } => 66.0,
         core::model::MessageKind::Carousel { .. } => 210.0,
         core::model::MessageKind::Order { .. } => 92.0,
-        core::model::MessageKind::Buttons { buttons, .. } => 68.0 + 34.0 * buttons.len() as f32,
-        core::model::MessageKind::ListMsg { sections, .. } => {
-            90.0 + 30.0 * sections.iter().map(|s| s.rows.len()).sum::<usize>() as f32
-        }
+        core::model::MessageKind::Buttons { buttons, .. } => 68.0 + 41.0 * buttons.len() as f32,
+        core::model::MessageKind::ListMsg { .. } => 110.0,
         core::model::MessageKind::Unsupported { .. } => 46.0,
         core::model::MessageKind::Unavailable => 68.0,
         core::model::MessageKind::Notice(core::model::NoticeKind::OneTimeCode) => 88.0,

@@ -447,6 +447,12 @@ pub enum LiveMessageKind {
         footer: String,
         /// The buttons, in wire order.
         buttons: Vec<LiveButton>,
+        /// Which wire family the message arrived as; the
+        /// answer proto differs per family. Defaulted so
+        /// rows archived before the field existed still
+        /// read back.
+        #[serde(default)]
+        flavor: LiveButtonsFlavor,
     },
     /// A list message: a title, a body (in [`LiveMessage::body`]), and sections of pickable rows.
     /// An answer names the row it picks by id.
@@ -544,6 +550,25 @@ pub enum MediaKind {
     Document,
     /// Sticker.
     Sticker,
+}
+
+/// Which wire family a [`LiveMessageKind::Buttons`] message
+/// arrived as. A quick-reply answer is a different proto per
+/// family (a buttons response, a template button reply, an
+/// interactive response), so the send path must know which
+/// family it is answering; the rendering is the same for all
+/// three.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum LiveButtonsFlavor {
+    /// A `buttonsMessage`: answered with a buttons response.
+    #[default]
+    Buttons,
+    /// A hydrated template message: answered with a template
+    /// button reply (which also names the button's index).
+    Template,
+    /// An `interactiveMessage` carrying a native-flow button
+    /// set: answered with an interactive response.
+    Interactive,
 }
 
 /// What activating a [`LiveButton`] does when it is more than

@@ -173,7 +173,21 @@ impl App {
                         .fill(rgb(t.bg_panel))
                         .inner_margin(Margin::symmetric(16, 10)),
                 )
-                .show(root, |ui| self.updates_content(ui, false));
+                .show(root, |ui| {
+                    // The content renders its rows directly
+                    // with no scroll of its own, so the
+                    // single-pane surface wraps it in the
+                    // panel-edge vertical scroll the other
+                    // list panels use: without it a feed
+                    // taller than the window leaves its lower
+                    // rows unreachable.
+                    crate::widgets::show_scroll_area_at_panel_edge(
+                        ui,
+                        "updates_single_pane",
+                        egui::ScrollArea::vertical().auto_shrink([false, false]),
+                        |ui| self.updates_content(ui, false),
+                    );
+                });
             return;
         }
         let panel = self.list_panel(root);

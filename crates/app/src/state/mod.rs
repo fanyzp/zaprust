@@ -168,6 +168,9 @@ pub(crate) struct Args {
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
     blocked_page: bool,
+    /// QA hook (--privacy-page <key>): open Settings >
+    /// Privacy on one of its sub-pages (screenshots).
+    privacy_page: Option<&'static str>,
     /// QA hook (--new-chat): open the unified new-chat popup
     /// on its contact picker step (screenshots).
     new_chat_open: bool,
@@ -233,6 +236,7 @@ impl Args {
             lock_prompt: false,
             locked_open: false,
             blocked_page: false,
+            privacy_page: None,
             new_chat_open: false,
             new_contact_form: false,
             error_notice: false,
@@ -319,6 +323,24 @@ impl Args {
                 }
                 "--blocked" => {
                     args.blocked_page = true;
+                }
+                "--privacy-page" => {
+                    // QA hook: open Settings > Privacy on the
+                    // named sub-page (screenshots). Unknown
+                    // keys are ignored, like every QA hook.
+                    if let Some(v) = argv.get(i + 1) {
+                        args.privacy_page = match v.as_str() {
+                            "last_seen" => Some("last_seen"),
+                            "profile" => Some("profile"),
+                            "about" => Some("about"),
+                            "groups" => Some("groups"),
+                            "calls" => Some("calls"),
+                            "status" => Some("status"),
+                            "timer" => Some("timer"),
+                            "app_lock" => Some("app_lock"),
+                            _ => None,
+                        };
+                    }
                 }
                 "--new-chat" => {
                     args.new_chat_open = true;
@@ -782,12 +804,14 @@ pub(crate) enum UiConfirm {
     /// Leave a group; confirming closes the info dock, as the
     /// chat is archived by the leave itself.
     LeaveGroup { chat_id: u64, name: String },
-    /// Cycle a privacy row away from `contact_blacklist`:
+    /// Move a privacy category away from `contact_blacklist`:
     /// the value names an exception list configured on the
     /// phone, and replacing it discards the association with
     /// that list, which this client cannot restore. Confirming
-    /// performs the cycle the row click asked for.
-    ReplaceExceptionList { category: String, label: String },
+    /// performs the change the pick asked for: the picked
+    /// audience when `target` names one (the radio picker
+    /// path), or the cycle when it is `None`.
+    ReplaceExceptionList { category: String, label: String, target: Option<String> },
     /// Clear a chat's messages (design standard section 24):
     /// every message in the chat goes, on every device. The
     /// modal carries the keep-starred choice the wire supports;
@@ -2407,6 +2431,7 @@ impl App {
                 new_chat: NewChatState::new(&args),
                 business: BusinessState::new(),
                 settings_blocked_open: args.blocked_page,
+                privacy_subpage: args.privacy_page,
                 block_picker_open: false,
                 profile_form_for: None,
                 contact_picker_open: false,

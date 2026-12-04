@@ -605,26 +605,42 @@ impl crate::state::App {
         }
     }
 
-    /// The Privacy page's entry point for cycling a row. Leaving
-    /// `contact_blacklist` is the one cycle step that destroys
-    /// data this client cannot restore: the value names an
-    /// exception list configured on the phone, and replacing it
-    /// with a plain audience discards the association with that
-    /// list (the backend refuses to set the list back without
-    /// its contacts). That step asks first, through the same
-    /// confirmation the other destructive actions use; every
-    /// other step is a reversible value-to-value change and
-    /// cycles at once.
-    pub(crate) fn request_cycle_privacy(&mut self, category: &str, label: &str) {
+    /// Sets one account-privacy category to a picked audience
+    /// (the Privacy page's radio pickers). Like the cycle, the
+    /// displayed value is not touched here: it comes from
+    /// `privacy_state`, which only a fresh fetch updates, so
+    /// the page never claims a value the server did not take.
+    pub(crate) fn set_privacy(&mut self, category: &str, value: &str) {
+        if self.session.live_mode {
+            self.send_backend(BackendCommand::SetPrivacy {
+                category: category.to_owned(),
+                value: value.to_owned(),
+            });
+        }
+    }
+
+    /// The radio pickers' entry point for setting a category:
+    /// leaving `contact_blacklist` for a plain audience is the
+    /// one step that destroys data this client cannot restore:
+    /// the value names an exception list configured on the
+    /// phone, and replacing it with a plain audience discards
+    /// the association with that list (the backend refuses to
+    /// set the list back without its contacts). That step asks
+    /// first, through the same confirmation the other
+    /// destructive actions use, naming the picked audience as
+    /// the confirmation's target; every other pick is a
+    /// reversible value-to-value change and sets at once.
+    pub(crate) fn request_set_privacy(&mut self, category: &str, value: &str, label: &str) {
         let current = self.session.privacy_state.get(category).cloned().unwrap_or_default();
-        if current == "contact_blacklist" {
+        if current == "contact_blacklist" && value != "contact_blacklist" {
             self.shell.ui_confirm = Some(crate::state::UiConfirm::ReplaceExceptionList {
                 category: category.to_owned(),
                 label: label.to_owned(),
+                target: Some(value.to_owned()),
             });
             return;
         }
-        self.cycle_privacy(category);
+        self.set_privacy(category, value);
     }
 
     /// Records a real read action in the selected chat (the

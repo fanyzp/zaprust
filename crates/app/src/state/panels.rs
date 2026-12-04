@@ -68,6 +68,10 @@ pub(crate) struct PanelState {
     /// Whether the settings panel shows the blocked-contacts
     /// page instead of the selected tab's page.
     pub(crate) settings_blocked_open: bool,
+    /// The Privacy page's open sub-page (a radio picker or
+    /// the app-lock surface), named by its page key; the
+    /// Privacy page renders it instead of its row list.
+    pub(crate) privacy_subpage: Option<&'static str>,
     /// Whether the blocked page's block-a-contact picker is
     /// open.
     pub(crate) block_picker_open: bool,

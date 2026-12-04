@@ -1398,26 +1398,36 @@ pub(super) fn server_default_timer_is_adopted() {
     assert!(cmd_rx.try_recv().is_err(), "adopting a pushed value sends nothing back");
 }
 
-/// Cycling away from `contact_blacklist` asks first (audit
-/// finding D7): the value names an exception list configured
-/// on the phone, and replacing it discards the association
-/// with that list, which this client cannot restore. Any
-/// other current value cycles at once, without asking.
+/// Setting a category away from `contact_blacklist` asks
+/// first (audit finding D7): the value names an exception
+/// list configured on the phone, and replacing it discards
+/// the association with that list, which this client cannot
+/// restore. The confirmation names the picked audience, and
+/// confirming sends exactly that pick. Any other current
+/// value sets at once, without asking.
 #[test]
 pub(super) fn leaving_contact_blacklist_asks_first() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, ctx, cmd_rx) = live_app();
     app.session.privacy_state.insert("last".to_owned(), "contact_blacklist".to_owned());
-    app.request_cycle_privacy("last", "Last seen");
+    app.request_set_privacy("last", "none", "Last seen");
     assert!(
-        matches!(app.shell.ui_confirm, Some(crate::state::UiConfirm::ReplaceExceptionList { .. })),
-        "leaving the exception list parks a confirmation"
+        matches!(
+            app.shell.ui_confirm,
+            Some(crate::state::UiConfirm::ReplaceExceptionList { target: Some(ref v), .. }) if v == "none"
+        ),
+        "leaving the exception list parks a confirmation naming the pick"
     );
     assert!(cmd_rx.try_recv().is_err(), "nothing is sent before the user confirms");
+    app.execute_ui_confirm(&ctx);
+    assert_eq!(
+        cmd_rx.try_recv(),
+        Ok(BackendCommand::SetPrivacy { category: "last".to_owned(), value: "none".to_owned() }),
+        "confirming sends the picked audience"
+    );
 
-    app.shell.ui_confirm = None;
     app.session.privacy_state.insert("last".to_owned(), "contacts".to_owned());
-    app.request_cycle_privacy("last", "Last seen");
-    assert!(app.shell.ui_confirm.is_none(), "an ordinary value cycles without asking");
+    app.request_set_privacy("last", "none", "Last seen");
+    assert!(app.shell.ui_confirm.is_none(), "an ordinary value sets without asking");
     assert_eq!(
         cmd_rx.try_recv(),
         Ok(BackendCommand::SetPrivacy { category: "last".to_owned(), value: "none".to_owned() })

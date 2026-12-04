@@ -51,17 +51,6 @@ fn collect_until(
     out
 }
 
-/// Drives a fresh auto backend to the linked state and returns the
-/// channels plus the command log (shared with the fake).
-fn linked_backend() -> (BackendChannels, Arc<std::sync::Mutex<Vec<String>>>) {
-    let log = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let fake = FakeBackend::auto_with_log(log.clone());
-    let ch = spawn(fake);
-    ch.commands.send(BackendCommand::ConnectQr).unwrap();
-    let _ = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::Connected { .. }));
-    (ch, log)
-}
-
 #[test]
 fn channel_admin_ops_edit_and_picture() {
     let mut fake = FakeBackend::auto();

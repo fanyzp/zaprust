@@ -876,6 +876,41 @@ fn linked_backend() -> (BackendChannels, Arc<std::sync::Mutex<Vec<String>>>) {
 }
 
 #[test]
+fn link_previews_command_is_logged_and_echoed_by_the_fake() {
+    let (ch, log) = linked_backend();
+    let _ = collect_until(
+        &ch.events,
+        3,
+        |e| matches!(e, BackendEvent::MessageUpsert(m) if m.id == "fake-3"),
+    );
+    for enabled in [false, true] {
+        ch.commands.send(BackendCommand::SetLinkPreviews { enabled }).unwrap();
+        let events = collect_until(
+            &ch.events,
+            5,
+            |e| matches!(e, BackendEvent::LinkPreviewsChanged { enabled: got } if *got == enabled),
+        );
+        assert!(
+            events.iter().any(
+                |e| matches!(e, BackendEvent::LinkPreviewsChanged { enabled: got } if *got == enabled)
+            ),
+            "the fake answers SetLinkPreviews with the adoption event: {events:?}"
+        );
+    }
+    let log = log.lock().unwrap();
+    assert!(
+        log.iter().any(|l| l == "link_previews:false"),
+        "turning previews off is logged: {log:?}"
+    );
+    assert!(
+        log.iter().any(|l| l == "link_previews:true"),
+        "turning previews on is logged: {log:?}"
+    );
+    drop(log);
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+#[test]
 fn star_and_pin_message_commands_update_state_and_log() {
     let (ch, log) = linked_backend();
     // Drain the scripted flow first.

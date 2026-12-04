@@ -180,6 +180,11 @@ pub(crate) struct Args {
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     error_notice: bool,
+    /// A deep link handed over by the OS as a positional
+    /// argument (a `whatsheaven://` or legacy `whatshaven://`
+    /// URL), captured raw; the link parser validates it at the
+    /// point of use.
+    pub(crate) deep_link: Option<String>,
 }
 
 impl Args {
@@ -240,6 +245,7 @@ impl Args {
             new_chat_open: false,
             new_contact_form: false,
             error_notice: false,
+            deep_link: None,
             saturation: 1.0,
             contrast: 1.0,
             treatment_override: TreatmentOverride::default(),
@@ -509,7 +515,13 @@ impl Args {
                         i += 1;
                     }
                 }
-                _ => {}
+                _ => {
+                    // A positional token with a registered link
+                    // scheme is a deep link the OS handed over;
+                    // every other unknown token stays ignored,
+                    // exactly as before.
+                    crate::deep_link::capture_arg(&mut args.deep_link, &argv[i]);
+                }
             }
             i += 1;
         }
@@ -2615,6 +2627,8 @@ impl App {
             services: Services {
                 egui_ctx: Some(egui_ctx.clone()),
                 tray_residence: true,
+                autostart: false,
+                pending_link: args.deep_link.clone(),
                 quit_requested: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 tray_hide_notice_shown: false,
                 tray_hide_failed_notice_shown: false,
@@ -3781,6 +3795,28 @@ mod tests {
         }));
         assert!(reloaded.services.tray_residence);
         assert_eq!(reloaded.base_tokens(), Tokens::dark().adjust(1.0, 1.0).with_glow(false));
+    }
+
+    /// Autostart is off by default and opt-in: a document
+    /// without the key reads as off (no stamp migration, unlike
+    /// tray residence), a stored true is honored as written,
+    /// and the choice round-trips through settings_json.
+    #[test]
+    fn autostart_defaults_off_and_round_trips() {
+        let mut fresh = reload_from_document(&serde_json::json!({}));
+        assert!(!fresh.services.autostart, "a missing key keeps autostart off");
+
+        fresh.apply_settings_document(&serde_json::json!({ "autostart": true }));
+        assert!(fresh.services.autostart, "a stored true is honored without a stamp");
+
+        fresh.apply_settings_document(&serde_json::json!({ "autostart": false }));
+        assert!(!fresh.services.autostart, "a stored false is honored");
+
+        fresh.services.autostart = true;
+        let doc = fresh.settings_json();
+        assert_eq!(doc["autostart"], serde_json::json!(true));
+        let reloaded = reload_from_document(&doc);
+        assert!(reloaded.services.autostart, "the stored choice round-trips");
     }
 
     /// The stored language choice is the locale override:

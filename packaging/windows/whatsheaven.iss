@@ -68,5 +68,30 @@ Type: files; Name: "{userdesktop}\WhatsHaven.lnk"
 Name: "{userprograms}\WhatsHeaven"; Filename: "{app}\whatsheaven.exe"; IconFilename: "{app}\whatsheaven.ico"
 Name: "{userdesktop}\WhatsHeaven"; Filename: "{app}\whatsheaven.exe"; IconFilename: "{app}\whatsheaven.ico"; Tasks: desktopicon
 
+[Registry]
+; The app writes this Run value itself when the start at login
+; setting is on (see autostart.rs; the value name there and here
+; are a matched pair, pinned by an app test). The entry here is
+; cleanup-only (ValueType: none writes nothing): installation
+; must not create or replace the value, because autostart is
+; default-off and only the user's own setting turns it on. The
+; installer owns the cleanup, so uninstalling removes the
+; value even though the running app created it.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "WhatsHeaven"; Flags: uninsdeletevalue
+
+; The link schemes: whatsheaven is primary, whatshaven is the
+; pre-rename legacy alias. The portable executable writes the
+; identical keys itself at startup (see deep_link.rs); the
+; installer owns them here, and uninsdeletekey on each root key
+; removes the whole tree again on uninstall.
+Root: HKCU; Subkey: "Software\Classes\whatsheaven"; ValueType: string; ValueData: "URL:WhatsHeaven Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\whatsheaven"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\whatsheaven\DefaultIcon"; ValueType: string; ValueData: """{app}\whatsheaven.exe,0"""
+Root: HKCU; Subkey: "Software\Classes\whatsheaven\shell\open\command"; ValueType: string; ValueData: """{app}\whatsheaven.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\whatshaven"; ValueType: string; ValueData: "URL:WhatsHeaven Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\whatshaven"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\whatshaven\DefaultIcon"; ValueType: string; ValueData: """{app}\whatsheaven.exe,0"""
+Root: HKCU; Subkey: "Software\Classes\whatshaven\shell\open\command"; ValueType: string; ValueData: """{app}\whatsheaven.exe"" ""%1"""
+
 [Run]
 Filename: "{app}\whatsheaven.exe"; Description: "Launch WhatsHeaven"; Flags: nowait postinstall skipifsilent

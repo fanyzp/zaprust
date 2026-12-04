@@ -48,5 +48,17 @@
 	<string>WhatsHeaven uses the camera for video calls.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>WhatsHeaven uses the microphone for voice and video calls and for voice notes.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.rifan.whatsheaven</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>whatsheaven</string>
+				<string>whatshaven</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

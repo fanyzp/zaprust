@@ -130,12 +130,9 @@ pub(super) fn try_handle_groups(
                     participants.join(",")
                 ));
             }
-            // Scripted refusal, the add-with-history
-            // convention: an address carrying "refused"
-            // is refused per participant (not on
-            // WhatsApp) while the rest of the change
-            // lands, like the real backend's
-            // per-participant answers.
+            // Scripted refusal, the add-with-history convention: an address carrying "refused"
+            // is refused per participant (not on WhatsApp) while the rest of the change
+            // lands, like the real backend's per-participant answers.
             let (effective, refused): (Vec<&String>, Vec<&String>) =
                 participants.iter().partition(|p| !p.contains("refused"));
             let members = ctx.group_state.entry(chat_jid.clone()).or_insert_with(default_members);
@@ -219,10 +216,8 @@ pub(super) fn try_handle_groups(
                     members,
                     own_admin: true,
                 });
-                // Scripted history outcomes: a "flaky"
-                // participant makes the share send fail
-                // retryably (the retry arm below then
-                // succeeds); no records means nothing
+                // Scripted history outcomes: a "flaky" participant makes the share send fail
+                // retryably (the retry arm below then succeeds); no records means nothing
                 // was eligible; otherwise shared.
                 let report = if participants.iter().any(|p| p.contains("flaky")) {
                     if !history.is_empty() {
@@ -382,7 +377,12 @@ pub(super) fn try_handle_groups(
             });
             let (announce, locked) =
                 ctx.mode_state.get(&chat_jid).copied().unwrap_or((false, false));
-            ctx.events.emit(BackendEvent::GroupModesState { chat_jid, announce, locked });
+            ctx.events.emit(BackendEvent::GroupModesState {
+                chat_jid: chat_jid.clone(),
+                announce,
+                locked,
+            });
+            super::group_permissions::report_permissions(ctx, &chat_jid);
         }
         BackendCommand::FetchGroupInviteLink { chat_jid, reset } => {
             if let Some(log) = &ctx.command_log {

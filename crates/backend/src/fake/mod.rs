@@ -382,6 +382,7 @@ pub(super) struct FakeCtx<'a> {
     pub(super) invite_resets: std::collections::HashMap<String, u32>,
     pub(super) approval_state: std::collections::HashMap<String, bool>,
     pub(super) mode_state: std::collections::HashMap<String, (bool, bool)>,
+    pub(super) permission_state: std::collections::HashMap<String, (bool, bool, bool, bool, bool)>,
     pub(super) reported_state: std::collections::HashMap<String, Vec<crate::ReportedMessageEntry>>,
     pub(super) own_label_state: std::collections::HashMap<String, String>,
     pub(super) history_retry_state: std::collections::HashMap<String, usize>,
@@ -456,6 +457,10 @@ fn dispatch(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Option<ArmFlow> {
         Ok(f) => return Some(f),
         Err(c) => c,
     };
+    let cmd = match group_permissions::try_handle_group_permission_setters(ctx, cmd) {
+        Ok(f) => return Some(f),
+        Err(c) => c,
+    };
     let cmd = match community::try_handle_community(ctx, cmd) {
         Ok(f) => return Some(f),
         Err(c) => c,
@@ -495,6 +500,10 @@ impl Backend for FakeBackend {
             std::collections::HashMap::from([(FAKE_GROUP_JID.to_owned(), true)]);
         // (announce, locked) modes per group; both start off.
         let mode_state: std::collections::HashMap<String, (bool, bool)> =
+            std::collections::HashMap::new();
+        // Permission settings per group, in the event's own
+        // field order; all start off.
+        let permission_state: std::collections::HashMap<String, (bool, bool, bool, bool, bool)> =
             std::collections::HashMap::new();
         // Reports to admins per group, seeded with one
         // report of a scripted group message so the admin view
@@ -634,6 +643,7 @@ impl Backend for FakeBackend {
             invite_resets,
             approval_state,
             mode_state,
+            permission_state,
             reported_state,
             own_label_state,
             history_retry_state,

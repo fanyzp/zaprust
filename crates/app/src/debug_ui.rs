@@ -12,6 +12,21 @@ use backend::BackendEvent;
 use core::debug;
 use eframe::egui::{self, RichText};
 
+/// The trace summary for one upserted message: chat and
+/// sender by JID only, the body attached for the local
+/// inspector (see `trace_event`).
+fn trace_message_upsert(message: &backend::LiveMessage) -> (&'static str, String, Option<String>) {
+    (
+        "message",
+        format!(
+            "MessageUpsert in {} from {}",
+            message.chat_jid,
+            message.sender_jid.as_deref().unwrap_or(if message.from_me { "me" } else { "unknown" })
+        ),
+        Some(message.body.clone()),
+    )
+}
+
 impl App {
     /// Records one trace entry (no-op unless debug mode is on)
     /// and mirrors it to the tracing log file.
@@ -75,18 +90,7 @@ impl App {
             BackendEvent::CommunityCreated { jid, .. } => {
                 ("backend", format!("CommunityCreated {jid} (name redacted)"), None)
             }
-            BackendEvent::MessageUpsert(message) => (
-                "message",
-                format!(
-                    "MessageUpsert in {} from {}",
-                    message.chat_jid,
-                    message
-                        .sender_jid
-                        .as_deref()
-                        .unwrap_or(if message.from_me { "me" } else { "unknown" })
-                ),
-                Some(message.body.clone()),
-            ),
+            BackendEvent::MessageUpsert(message) => trace_message_upsert(message),
             BackendEvent::MessageSent { chat_jid, .. } => {
                 ("backend", format!("MessageSent to {chat_jid}"), None)
             }
@@ -215,6 +219,15 @@ impl App {
                 format!("GroupModesState {chat_jid}: announce={announce} locked={locked}"),
                 None,
             ),
+            BackendEvent::GroupPermissionsState { chat_jid, .. } => {
+                ("backend", format!("GroupPermissionsState {chat_jid}"), None)
+            }
+            BackendEvent::GroupInviteInfo { title, member_count, .. } => {
+                ("backend", format!("GroupInviteInfo {title}: {member_count} members"), None)
+            }
+            BackendEvent::GroupInviteInfoFailed { message, .. } => {
+                ("backend", format!("GroupInviteInfoFailed: {message}"), None)
+            }
             BackendEvent::JoinRequests { chat_jid, requests } => {
                 ("backend", format!("JoinRequests {chat_jid}: {} pending", requests.len()), None)
             }

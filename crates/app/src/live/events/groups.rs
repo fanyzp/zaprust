@@ -17,10 +17,8 @@ pub(super) fn try_apply(
             app.register_created_community(&jid, &name);
         }
         BackendEvent::CommunityGroupsLinked { failed, .. } => {
-            // The structure itself lands through the
-            // ChatCommunity events the backend emits per
-            // linked group; this arm only speaks for the
-            // groups the server refused.
+            // The structure itself lands through the ChatCommunity events the backend emits per
+            // linked group; this arm only speaks for the groups the server refused.
             if !failed.is_empty() {
                 app.shell.notice = Some(Notice::info(crate::i18n::tf(
                     "community.link_failed",
@@ -40,13 +38,11 @@ pub(super) fn try_apply(
         }
         BackendEvent::CommunitySubgroupCreated { group, .. } => {
             // The roster entry carries its community parent,
-            // so the plain upsert path files it under the
-            // community like any healed subgroup.
+            // so the plain upsert path files it under the community like any healed subgroup.
             app.apply_chat_upsert(&group);
         }
         BackendEvent::CommunityParticipantsRemoved { .. } => {
-            // The parent group's refreshed member list
-            // follows as a GroupMembers event and does the
+            // The parent group's refreshed member list follows as a GroupMembers event and does the
             // visible work; nothing else to apply.
         }
         BackendEvent::CommunityDeactivated { community_jid } => {
@@ -140,8 +136,7 @@ pub(super) fn try_apply(
             let chat_id = jid_id(&jid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel history failed: {message}");
-            // Back to idle: the next open or scroll to
-            // the top asks again, like a failed chat
+            // Back to idle: the next open or scroll to the top asks again, like a failed chat
             // history page.
             if let Some(session) = &mut app.session.live {
                 session.channel_history.remove(&chat_id);
@@ -189,8 +184,7 @@ pub(super) fn try_apply(
             app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelPollCreated { jid, .. } => {
-            // No local echo exists for a channel poll:
-            // pull the newest page so the poll lands in
+            // No local echo exists for a channel poll: pull the newest page so the poll lands in
             // the stream from the backend's own record.
             let chat_id = jid_id(&jid);
             if let Some(session) = &mut app.session.live {
@@ -249,10 +243,8 @@ pub(super) fn try_apply(
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel update edit failed: {message}");
             if let Some((body, edited)) = app.conversation.pending_edits.remove(&mid) {
-                // The edit never reached the server: the
-                // update keeps its previous body, in the
-                // session mirror and the open view alike
-                // (the failed chat edit's discipline).
+                // The edit never reached the server: the update keeps its previous body, in the
+                // session mirror and the open view alike (the failed chat edit's discipline).
                 if let Some(entry) =
                     app.session.live.as_mut().and_then(|s| s.messages.get_mut(&chat_id))
                 {
@@ -326,12 +318,9 @@ pub(super) fn try_apply(
         }
         BackendEvent::GroupInfoSaved { chat_jid } => {
             let chat_id = jid_id(&chat_jid);
-            // Outcomes answer saves in dispatch order
-            // so this confirmation settles the
-            // OLDEST queued save and applies only that
-            // save's subject; saves filed after it stay
-            // queued for their own outcomes, and a later
-            // failure of one of them cannot strand a
+            // Outcomes answer saves in dispatch order so this confirmation settles the
+            // OLDEST queued save and applies only that save's subject; saves filed after it stay
+            // queued for their own outcomes, and a later failure of one of them cannot strand a
             // subject the server never accepted.
             let mut had_entry = false;
             let mut subject: Option<String> = None;
@@ -350,8 +339,7 @@ pub(super) fn try_apply(
                 app.conversation.pending_group_info.remove(&chat_id);
             }
             if had_entry {
-                // The save landed: only now does its title
-                // apply, and only now is it announced.
+                // The save landed: only now does its title apply, and only now is it announced.
                 // (Not apply_chat_renamed: that is the heal
                 // path, which never overwrites a real name; a
                 // confirmed rename replaces it outright.)
@@ -384,10 +372,8 @@ pub(super) fn try_apply(
             // The title was never applied at click time, so
             // a failure has nothing to restore; a field that
             // did land on the server reconciles through the
-            // next group metadata fetch. The failure answers
-            // the oldest unsettled save: only
-            // its queued subject is spent, and any save
-            // filed after it stays armed for its own
+            // next group metadata fetch. The failure answers the oldest unsettled save: only
+            // its queued subject is spent, and any save filed after it stays armed for its own
             // outcome.
             let drained = match app.conversation.pending_group_info.get_mut(&chat_id) {
                 Some((_previous, queue)) => {
@@ -406,8 +392,7 @@ pub(super) fn try_apply(
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("leave group failed: {message}");
             if let Some(previous) = app.conversation.pending_leave.remove(&chat_id) {
-                // Still a member: the chat row's archived
-                // flag goes back, mirror and archive alike.
+                // Still a member: the chat row's archived flag goes back, mirror and archive alike.
                 // The flag is a filter input, so a rollback
                 // that actually flips it is a roster change
                 let mut restored = false;
@@ -435,16 +420,13 @@ pub(super) fn try_apply(
             app.shell.notice = Some(Notice::error(message));
         }
         BackendEvent::GroupChanged { chat_jid } => {
-            // The cached member list for this group is
-            // stale: forget that it was fetched. The frame
-            // loop's member sync refetches it while the
-            // group is open.
+            // The cached member list for this group is stale: forget that it was fetched. The frame
+            // loop's member sync refetches it while the group is open.
             app.panels.groups.members_requested.remove(&jid_id(&chat_jid));
         }
         BackendEvent::GroupMembers { chat_jid, members, own_admin, own_label } => {
             // A participant add's outcome refresh (P2-37):
-            // only now does the input clear, and only if it
-            // still holds the address that was sent.
+            // only now does the input clear, and only if it still holds the address that was sent.
             if let Some((awaiting_chat, awaiting_addr)) =
                 app.panels.groups.participant_add_awaiting.take()
             {
@@ -456,8 +438,7 @@ pub(super) fn try_apply(
                 app.clear_busy_notice();
             }
             app.panels.groups.own_admin.insert(jid_id(&chat_jid), own_admin);
-            // The account's own member label
-            // rides the same answer; an unset label clears
+            // The account's own member label rides the same answer; an unset label clears
             // any stale local copy.
             match own_label {
                 Some(label) => {
@@ -468,8 +449,7 @@ pub(super) fn try_apply(
                 }
             }
             // Member names join the name directory before
-            // row resolution masks any of them: mentions of
-            // this group's members resolve from here.
+            // row resolution masks any of them: mentions of this group's members resolve from here.
             if let Some(session) = &mut app.session.live {
                 for (jid, name, _admin, _label) in &members {
                     if !name.is_empty() && !is_unresolved_identifier(name) {
@@ -489,12 +469,37 @@ pub(super) fn try_apply(
         BackendEvent::GroupModesState { chat_jid, announce, locked } => {
             app.panels.groups.modes.insert(jid_id(&chat_jid), (announce, locked));
         }
+        BackendEvent::GroupPermissionsState {
+            chat_jid,
+            member_add_admins_only,
+            member_link_admins_only,
+            no_frequently_forwarded,
+            allow_admin_reports,
+            limit_sharing,
+        } => {
+            app.panels.groups.permissions.insert(
+                jid_id(&chat_jid),
+                crate::state::GroupPermissions {
+                    member_add_admins_only,
+                    member_link_admins_only,
+                    no_frequently_forwarded,
+                    allow_admin_reports,
+                    limit_sharing,
+                },
+            );
+        }
+        BackendEvent::GroupInviteInfo { link, title, member_count, .. } => {
+            app.panels.groups.join_preview = Some((link, title, member_count));
+            app.panels.groups.join_link_error = None;
+        }
+        BackendEvent::GroupInviteInfoFailed { message, .. } => {
+            app.panels.groups.join_preview = None;
+            app.panels.groups.join_link_error = Some(message);
+        }
         BackendEvent::GroupHistoryReported { chat_jid, added, refused, report } => {
             let chat_id = jid_id(&chat_jid);
-            // The outcome speaks in parts, each one only
-            // what the backend actually reported:
-            // who was added, who was refused and why, and
-            // what became of the history share itself.
+            // The outcome speaks in parts, each one only what the backend actually reported:
+            // who was added, who was refused and why, and what became of the history share itself.
             let mut parts: Vec<String> = Vec::new();
             if !added.is_empty() {
                 parts.push(crate::i18n::tf(
@@ -541,11 +546,9 @@ pub(super) fn try_apply(
         }
         BackendEvent::ParticipantsRefused { op, refused, .. } => {
             // A participant change the server answered per
-            // participant: the refused half is spoken by
-            // name and reason, one line per participant,
+            // participant: the refused half is spoken by name and reason, one line per participant,
             // like the add-with-history refusals. The half
-            // that landed shows in the refreshed member
-            // list, which is already on its way.
+            // that landed shows in the refreshed member list, which is already on its way.
             let key = match op {
                 backend::ParticipantOp::Add => "group.participant_refused_add",
                 backend::ParticipantOp::Remove => "group.participant_refused_remove",
@@ -600,10 +603,8 @@ pub(super) fn try_apply(
         }
         BackendEvent::ReportedMessages { chat_jid, reports } => {
             let chat_id = jid_id(&chat_jid);
-            // Reporter labels resolve through the name
-            // directory when the reporter arrived as an
-            // address; a name stays a name. The snippet
-            // comes from this device's archive when it
+            // Reporter labels resolve through the name directory when the reporter arrived as an
+            // address; a name stays a name. The snippet comes from this device's archive when it
             // holds the message.
             let names: std::collections::HashMap<String, String> =
                 app.session.live.as_ref().map(|session| session.names.clone()).unwrap_or_default();
@@ -616,8 +617,7 @@ pub(super) fn try_apply(
                 .map(|rows| {
                     rows.into_iter()
                         .map(|(message, _)| {
-                            // Kinds whose words live outside
-                            // the body field (a carousel's
+                            // Kinds whose words live outside the body field (a carousel's
                             // body, a location's name) lend
                             // them to the snippet, so a
                             // reported card never reads as an

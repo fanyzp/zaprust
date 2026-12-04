@@ -423,6 +423,7 @@ pub(super) async fn try_handle_groups(
     ctx: &mut super::session::SessionCtx<'_>,
     cmd: BackendCommand,
 ) -> Result<(), BackendCommand> {
+    use super::group_permissions as gp;
     match cmd {
         BackendCommand::CreateGroup { name, participants } => {
             let jids: Result<Vec<Jid>, String> =
@@ -482,15 +483,10 @@ pub(super) async fn try_handle_groups(
                     };
                     match result {
                         Ok(changes) => {
-                            // The server answers per
-                            // participant: a refusal for
-                            // one does not fail the rest,
-                            // and the refused half is
-                            // reported by name, like the
-                            // add-with-history outcome.
-                            // The member refresh the app
-                            // already runs shows the half
-                            // that landed.
+                            // The server answers per participant: a refusal for
+                            // one does not fail the rest, and the refused half is
+                            // reported by name, like the add-with-history outcome.
+                            // The member refresh the app already runs shows the half that landed.
                             let refused = super::groups::participant_refusals(op, &changes);
                             if !refused.is_empty() {
                                 ctx.events.emit(BackendEvent::ParticipantsRefused {
@@ -547,14 +543,10 @@ pub(super) async fn try_handle_groups(
             super::groups::fetch_reported_messages(&ctx.client, &ctx.events, &chat_jid).await;
         }
         BackendCommand::SetGroupInfo { chat_jid, subject, description } => {
-            // The two fields are separate server calls
-            // and can fail independently. Both are
-            // attempted; the command answers with exactly
-            // one outcome event: GroupInfoSaved only when
-            // every carried field landed, GroupInfoFailed
-            // with the first failure otherwise. The app
-            // claims nothing (and changes no title) until
-            // one of them arrives.
+            // The two fields are separate server calls and can fail independently. Both are
+            // attempted; the command answers with exactly one outcome event: GroupInfoSaved only when
+            // every carried field landed, GroupInfoFailed with the first failure otherwise. The app
+            // claims nothing (and changes no title) until one of them arrives.
             let mut failure: Option<String> = None;
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
@@ -579,11 +571,8 @@ pub(super) async fn try_handle_groups(
                         }
                     }
                     if let Some(description) = description {
-                        // Empty means an intentional clear;
-                        // anything else must VALIDATE. A
-                        // validation failure is an error,
-                        // never a silent clear (that wiped
-                        // descriptions before).
+                        // Empty means an intentional clear; anything else must VALIDATE. A
+                        // validation failure is an error, never a silent clear (that wiped descriptions before).
                         let parsed = if description.is_empty() {
                             Ok(None)
                         } else {
@@ -634,12 +623,9 @@ pub(super) async fn try_handle_groups(
             Ok(jid) => match ctx.client.groups().fetch_metadata(&jid).await {
                 Ok(meta) => {
                     let members = member_rows(&meta);
-                    // My own role comes from the same
-                    // metadata: my addresses (phone form
-                    // and LID form) against the admin
-                    // participants. The app gates its
-                    // admin-only actions on this and never
-                    // guesses a role itself.
+                    // My own role comes from the same metadata: my addresses (phone
+                    // form and LID form) against the admin participants. The app
+                    // gates its admin-only actions on this and never guesses a role itself.
                     let own_admin =
                         [ctx.client.pn(), ctx.client.lid()].into_iter().flatten().any(|own| {
                             let own = own.to_non_ad().to_string();
@@ -654,10 +640,8 @@ pub(super) async fn try_handle_groups(
                         own_admin,
                         own_label,
                     });
-                    // The same metadata is the group's
-                    // identity source: its subject heals a
-                    // raw group title, and its participant
-                    // names heal raw sender labels, under
+                    // The same metadata is the group's identity source: its subject heals a
+                    // raw group title, and its participant names heal raw sender labels, under
                     // the host's monotonic guards.
                     if let Some(subject) = meta.subject.clone().filter(|s| !s.trim().is_empty()) {
                         ctx.events.emit(BackendEvent::ChatRenamed {
@@ -684,6 +668,7 @@ pub(super) async fn try_handle_groups(
                         announce: meta.is_announcement,
                         locked: meta.is_locked,
                     });
+                    ctx.events.emit(gp::group_permissions_event(&chat_jid, &meta));
                 }
                 Err(e) => ctx.events.emit(BackendEvent::Error {
                     message: format!("Could not load the member list: {}", error_words(&e)),
@@ -693,6 +678,24 @@ pub(super) async fn try_handle_groups(
                 message: format!("Invalid group address: {}", error_words(&e)),
             }),
         },
+        BackendCommand::SetGroupMemberAddMode { chat_jid, admins_only } => {
+            gp::set_member_add_mode(&ctx.client, &ctx.events, &chat_jid, admins_only).await;
+        }
+        BackendCommand::SetGroupMemberLinkMode { chat_jid, admins_only } => {
+            gp::set_member_link_mode(&ctx.client, &ctx.events, &chat_jid, admins_only).await;
+        }
+        BackendCommand::SetGroupNoFrequentlyForwarded { chat_jid, restrict } => {
+            gp::set_no_frequently_forwarded(&ctx.client, &ctx.events, &chat_jid, restrict).await;
+        }
+        BackendCommand::SetGroupAllowAdminReports { chat_jid, allow } => {
+            gp::set_allow_admin_reports(&ctx.client, &ctx.events, &chat_jid, allow).await;
+        }
+        BackendCommand::SetGroupLimitSharing { chat_jid, enabled } => {
+            gp::set_limit_sharing(&ctx.client, &ctx.events, &chat_jid, enabled).await;
+        }
+        BackendCommand::FetchGroupInviteInfo { link } => {
+            gp::fetch_group_invite_info(&ctx.client, &ctx.events, &link).await;
+        }
         BackendCommand::FetchGroupInviteLink { chat_jid, reset } => match chat_jid.parse::<Jid>() {
             Ok(jid) => match ctx.client.groups().get_invite_link(jid, reset).await {
                 Ok(link) => ctx
@@ -827,10 +830,8 @@ pub(super) async fn try_handle_groups(
         BackendCommand::JoinGroupByLink { link } => {
             match ctx.client.groups().join_with_invite_code(&link).await {
                 Ok(whatsapp_rust::JoinGroupResult::PendingApproval(_)) => {
-                    // Not a member yet: no chat row
-                    // may appear until an admin approves.
-                    // A pending approval is a successful
-                    // outcome with its own event, never an
+                    // Not a member yet: no chat row may appear until an admin approves.
+                    // A pending approval is a successful outcome with its own event, never an
                     // error.
                     ctx.events.emit(BackendEvent::JoinRequestPending);
                 }
@@ -885,8 +886,7 @@ pub(super) async fn try_handle_groups(
             }
         }
         BackendCommand::SetGroupPicture { chat_jid, image } => {
-            // Group picture write (see the command's
-            // docs). Runs as its own task like the other
+            // Group picture write (see the command's docs). Runs as its own task like the other
             // picture operations.
             let client = ctx.client.clone();
             let events = ctx.events.clone();
@@ -927,11 +927,9 @@ pub(super) fn member_rows(meta: &whatsapp_rust::GroupMetadata) -> Vec<crate::Gro
 /// Emits the `GroupMembers` answer for one group from a fresh
 /// metadata fetch: the same member rows and own-role computation
 /// [`BackendCommand::FetchGroupMembers`] answers with, reused
-/// after a community participant removal so the community home
-/// re-renders from server truth.
+/// after a community participant removal so the community home re-renders from server truth.
 /// The account's own member label in a member row set: the
-/// row whose address is one of the account's own addresses
-/// (phone form or LID form).
+/// row whose address is one of the account's own addresses (phone form or LID form).
 pub(super) fn own_label_of(
     client: &whatsapp_rust::Client,
     members: &[(String, String, bool, Option<String>)],
@@ -982,8 +980,7 @@ mod tests {
     use whatsapp_rust::wacore_binary::builder::NodeBuilder;
 
     // Builds a response value the way it arrives: parsed from
-    // the wire-shaped participant node, like the library's own
-    // parser tests do.
+    // the wire-shaped participant node, like the library's own parser tests do.
     fn response(jid: &str, error: Option<&str>) -> ParticipantChangeResponse {
         let mut builder = NodeBuilder::new("participant").attr("jid", jid);
         if let Some(error) = error {

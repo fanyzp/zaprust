@@ -1290,21 +1290,16 @@ impl App {
         }
     }
 
-    /// Sends the join-by-link command. Returns true when the
-    /// dialog can close (the joined group arrives as a chat
-    /// upsert; failures surface as backend error notices).
+    /// The join dialog's action. The first press fetches the
+    /// invite preview (what the link points at, like the
+    /// official client shows before a join) and keeps the
+    /// dialog open; pressing again with the preview for this
+    /// exact link showing sends the join. Returns true when
+    /// the dialog can close (the joined group arrives as a
+    /// chat upsert; failures surface as backend error
+    /// notices).
     pub(crate) fn do_join_group(&mut self) -> bool {
-        let link = self.panels.groups.join_link_input.trim().to_owned();
-        if link.is_empty() {
-            self.panels.groups.join_link_error = Some(crate::i18n::t("groups.join_empty"));
-            return false;
-        }
-        if !self.send_backend_outcome(backend::BackendCommand::JoinGroupByLink { link }) {
-            return false;
-        }
-        self.panels.groups.join_link_error = None;
-        self.panels.groups.join_link_input.clear();
-        true
+        super::group_join::do_join_group(self)
     }
 
     /// The "Join group" dialog: one invite link field. Joining
@@ -1357,6 +1352,7 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                         }
+                        super::group_join::draw_join_preview(self, t, ui);
                         if let Some(error) = &self.panels.groups.join_link_error {
                             ui.add_space(SP_1);
                             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
@@ -1400,6 +1396,7 @@ impl App {
         if close {
             self.panels.groups.join_link_open = false;
             self.panels.groups.join_link_error = None;
+            self.panels.groups.join_preview = None;
         }
     }
 

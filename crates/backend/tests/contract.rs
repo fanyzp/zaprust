@@ -1986,3 +1986,217 @@ fn favorite_actions_echo_the_complete_favorites_list() {
     );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
+
+#[test]
+fn group_permissions_start_off_and_first_setters_flip_alone_through_the_fake() {
+    let (ch, log) = linked_backend();
+    let _ = collect_until(
+        &ch.events,
+        3,
+        |e| matches!(e, BackendEvent::MessageUpsert(m) if m.id == "fake-3"),
+    );
+    let group = "10000000002@g.us";
+    // Permissions: all five start off, and each setter echoes
+    // the full set with only its own field flipped.
+    ch.commands.send(BackendCommand::FetchGroupMembers { chat_jid: group.to_owned() }).unwrap();
+    let events =
+        collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::GroupPermissionsState { .. }));
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            BackendEvent::GroupPermissionsState {
+                member_add_admins_only: false,
+                member_link_admins_only: false,
+                no_frequently_forwarded: false,
+                allow_admin_reports: false,
+                limit_sharing: false,
+                ..
+            }
+        )),
+        "all permissions start off: {events:?}"
+    );
+    ch.commands
+        .send(BackendCommand::SetGroupMemberAddMode {
+            chat_jid: group.to_owned(),
+            admins_only: true,
+        })
+        .unwrap();
+    let events = collect_until(&ch.events, 5, |e| {
+        matches!(e, BackendEvent::GroupPermissionsState { member_add_admins_only: true, .. })
+    });
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            BackendEvent::GroupPermissionsState {
+                member_add_admins_only: true,
+                member_link_admins_only: false,
+                ..
+            }
+        )),
+        "member add mode flips alone: {events:?}"
+    );
+    ch.commands
+        .send(BackendCommand::SetGroupMemberLinkMode {
+            chat_jid: group.to_owned(),
+            admins_only: true,
+        })
+        .unwrap();
+    let events = collect_until(&ch.events, 5, |e| {
+        matches!(e, BackendEvent::GroupPermissionsState { member_link_admins_only: true, .. })
+    });
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            BackendEvent::GroupPermissionsState {
+                member_add_admins_only: true,
+                member_link_admins_only: true,
+                no_frequently_forwarded: false,
+                ..
+            }
+        )),
+        "member link mode flips alone: {events:?}"
+    );
+    let log = log.lock().unwrap();
+    for needle in ["group_member_add_mode:", "group_member_link_mode:"] {
+        assert!(log.iter().any(|l| l.starts_with(needle)), "log carries {needle}: {log:?}");
+    }
+    drop(log);
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+#[test]
+fn group_permissions_remaining_setters_flip_alone_through_the_fake() {
+    let (ch, log) = linked_backend();
+    let _ = collect_until(
+        &ch.events,
+        3,
+        |e| matches!(e, BackendEvent::MessageUpsert(m) if m.id == "fake-3"),
+    );
+    let group = "10000000002@g.us";
+    ch.commands
+        .send(BackendCommand::SetGroupNoFrequentlyForwarded {
+            chat_jid: group.to_owned(),
+            restrict: true,
+        })
+        .unwrap();
+    let events = collect_until(&ch.events, 5, |e| {
+        matches!(e, BackendEvent::GroupPermissionsState { no_frequently_forwarded: true, .. })
+    });
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            BackendEvent::GroupPermissionsState {
+                no_frequently_forwarded: true,
+                allow_admin_reports: false,
+                ..
+            }
+        )),
+        "frequently forwarded flips alone: {events:?}"
+    );
+    ch.commands
+        .send(BackendCommand::SetGroupAllowAdminReports { chat_jid: group.to_owned(), allow: true })
+        .unwrap();
+    let events = collect_until(&ch.events, 5, |e| {
+        matches!(e, BackendEvent::GroupPermissionsState { allow_admin_reports: true, .. })
+    });
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            BackendEvent::GroupPermissionsState {
+                allow_admin_reports: true,
+                limit_sharing: false,
+                ..
+            }
+        )),
+        "admin reports flips alone: {events:?}"
+    );
+    ch.commands
+        .send(BackendCommand::SetGroupMemberAddMode {
+            chat_jid: group.to_owned(),
+            admins_only: true,
+        })
+        .unwrap();
+    let _ = collect_until(&ch.events, 5, |e| {
+        matches!(e, BackendEvent::GroupPermissionsState { member_add_admins_only: true, .. })
+    });
+    ch.commands
+        .send(BackendCommand::SetGroupMemberLinkMode {
+            chat_jid: group.to_owned(),
+            admins_only: true,
+        })
+        .unwrap();
+    let _ = collect_until(&ch.events, 5, |e| {
+        matches!(e, BackendEvent::GroupPermissionsState { member_link_admins_only: true, .. })
+    });
+    ch.commands
+        .send(BackendCommand::SetGroupLimitSharing { chat_jid: group.to_owned(), enabled: true })
+        .unwrap();
+    let events = collect_until(&ch.events, 5, |e| {
+        matches!(e, BackendEvent::GroupPermissionsState { limit_sharing: true, .. })
+    });
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            BackendEvent::GroupPermissionsState {
+                member_add_admins_only: true,
+                member_link_admins_only: true,
+                no_frequently_forwarded: true,
+                allow_admin_reports: true,
+                limit_sharing: true,
+                ..
+            }
+        )),
+        "all permissions on at the end: {events:?}"
+    );
+    let log = log.lock().unwrap();
+    for needle in
+        ["group_no_frequently_forwarded:", "group_allow_admin_reports:", "group_limit_sharing:"]
+    {
+        assert!(log.iter().any(|l| l.starts_with(needle)), "log carries {needle}: {log:?}");
+    }
+    drop(log);
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+#[test]
+fn group_invite_preview_names_the_group_through_the_fake() {
+    let (ch, log) = linked_backend();
+    let _ = collect_until(
+        &ch.events,
+        3,
+        |e| matches!(e, BackendEvent::MessageUpsert(m) if m.id == "fake-3"),
+    );
+    let group = "10000000002@g.us";
+    ch.commands
+        .send(BackendCommand::FetchGroupInviteLink { chat_jid: group.to_owned(), reset: false })
+        .unwrap();
+    let events =
+        collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::GroupInviteLink { .. }));
+    let link1 = events
+        .iter()
+        .find_map(|e| match e {
+            BackendEvent::GroupInviteLink { link, .. } => Some(link.clone()),
+            _ => None,
+        })
+        .expect("an invite link is reported");
+    // The invite preview names the group the link points at
+    // without joining it.
+    ch.commands.send(BackendCommand::FetchGroupInviteInfo { link: link1.clone() }).unwrap();
+    let events =
+        collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::GroupInviteInfo { .. }));
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            BackendEvent::GroupInviteInfo { title, member_count, .. }
+                if title == "Joined via link" && *member_count == 3
+        )),
+        "the preview names the group and its size: {events:?}"
+    );
+    let log = log.lock().unwrap();
+    assert!(
+        log.iter().any(|l| l.starts_with("group_invite_info:")),
+        "log carries group_invite_info:: {log:?}"
+    );
+    drop(log);
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}

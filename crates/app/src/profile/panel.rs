@@ -8,7 +8,10 @@ use super::dock::{
     ephemeral_value, info_bottom_rows, on_off, profile_ai_body, profile_counts_section,
     profile_header, profile_user_body, InfoDanger, DOCK_LABEL_X,
 };
-use super::{profile_kind, ProfileIntents, ProfileKind};
+use super::{
+    group_permissions::{draw_group_mode_rows, draw_group_permission_rows},
+    profile_kind, ProfileIntents, ProfileKind,
+};
 use crate::icons::Icon;
 use crate::state::{App, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
@@ -1164,65 +1167,8 @@ impl App {
                                                 );
                                             },
                                         );
-                                        // Announcement and locked modes.
-                                        let (announce_on, locked_on) = self
-                                            .panels
-                                            .groups
-                                            .modes
-                                            .get(&chat.id)
-                                            .copied()
-                                            .unwrap_or((false, false));
-                                        ui.allocate_ui_with_layout(
-                                            egui::vec2(ui.available_width(), 28.0),
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                let mut on = announce_on;
-                                                crate::widgets::switch(ui, &mut on, t);
-                                                if on != announce_on {
-                                                    if let Some(jid) = self.live_jid(chat.id) {
-                                                        self.send_backend(
-                                                backend::BackendCommand::SetGroupAnnounce {
-                                                    chat_jid: jid,
-                                                    announce: on,
-                                                },
-                                            );
-                                                    }
-                                                }
-                                                ui.label(
-                                                    RichText::new(crate::i18n::t(
-                                                        "profile.announce_mode",
-                                                    ))
-                                                    .size(12.0)
-                                                    .color(rgb(t.text_primary)),
-                                                );
-                                            },
-                                        );
-                                        ui.allocate_ui_with_layout(
-                                            egui::vec2(ui.available_width(), 28.0),
-                                            egui::Layout::right_to_left(egui::Align::Center),
-                                            |ui| {
-                                                let mut on = locked_on;
-                                                crate::widgets::switch(ui, &mut on, t);
-                                                if on != locked_on {
-                                                    if let Some(jid) = self.live_jid(chat.id) {
-                                                        self.send_backend(
-                                                backend::BackendCommand::SetGroupLocked {
-                                                    chat_jid: jid,
-                                                    locked: on,
-                                                },
-                                            );
-                                                    }
-                                                }
-                                                ui.label(
-                                                    RichText::new(crate::i18n::t(
-                                                        "profile.locked_mode",
-                                                    ))
-                                                    .size(12.0)
-                                                    .color(rgb(t.text_primary)),
-                                                );
-                                            },
-                                        );
-                                        ui.add_space(SP_3);
+                                        draw_group_mode_rows(self, chat.id, t, ui);
+                                        draw_group_permission_rows(self, chat.id, t, ui);
                                         // Your member label in this group
                                         // (row 65): the label other members
                                         // see on your roster row. The draft

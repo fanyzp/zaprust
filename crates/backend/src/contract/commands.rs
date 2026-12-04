@@ -193,8 +193,7 @@ pub enum BackendCommand {
     /// `statusprivacy` and `statusprivacy_list` keys alongside
     /// the privacy categories, or an [`BackendEvent::Error`].
     SetStatusPrivacy {
-        /// The audience mode: `contacts` (my contacts),
-        /// `except` (my contacts except the list) or
+        /// The audience mode: `contacts` (my contacts), `except` (my contacts except the list) or
         /// `share_with` (only share with the list).
         mode: String,
         /// The exception list for `except`, the share list for
@@ -206,8 +205,7 @@ pub enum BackendCommand {
     /// Answered with a [`BackendEvent::PrivacyState`] whose map
     /// carries the `statusprivacy` and `statusprivacy_list`
     /// keys alongside the privacy categories; when no audience
-    /// has been observed yet the keys are absent, which is not
-    /// an all-contacts answer.
+    /// has been observed yet the keys are absent, which is not an all-contacts answer.
     FetchStatusPrivacy,
     /// Delete (revoke) one of my own status updates. The
     /// revoke is itself a status fan-out, so the caller
@@ -216,10 +214,8 @@ pub enum BackendCommand {
     /// this session, or its current saved contacts for a
     /// status posted from another device (the best audience it
     /// can name; a device that was not in the original audience
-    /// simply never sees the revoke). Answered with
-    /// [`BackendEvent::StatusDeleted`] on success and
-    /// [`BackendEvent::StatusDeleteFailed`] on failure. A
-    /// WhatsApp Business account is refused with
+    /// simply never sees the revoke). Answered with [`BackendEvent::StatusDeleted`] on success and
+    /// [`BackendEvent::StatusDeleteFailed`] on failure. A WhatsApp Business account is refused with
     /// `StatusDeleteFailed`: deleting status is not supported
     /// on linked devices for Business accounts.
     DeleteStatus {
@@ -230,37 +226,30 @@ pub enum BackendCommand {
     },
     /// List the channels this account follows (and owns or
     /// admins), with their server-reported metadata. Answered
-    /// with [`BackendEvent::ChannelsListed`] or
-    /// [`BackendEvent::ChannelsListFailed`].
+    /// with [`BackendEvent::ChannelsListed`] or [`BackendEvent::ChannelsListFailed`].
     FetchChannels,
     /// Look up a channel by its invite code (the part after
     /// `whatsapp.com/channel/`, or a full invite link; the
-    /// backend extracts the code). Answered with
-    /// [`BackendEvent::ChannelFound`] or
+    /// backend extracts the code). Answered with [`BackendEvent::ChannelFound`] or
     /// [`BackendEvent::ChannelLookupFailed`].
     LookupChannel {
         /// Invite code or full invite link.
         code: String,
     },
-    /// Follow a channel. Answered with
-    /// [`BackendEvent::ChannelFollowed`] (carrying the
-    /// channel with its new role) or
-    /// [`BackendEvent::ChannelFollowFailed`].
+    /// Follow a channel. Answered with [`BackendEvent::ChannelFollowed`] (carrying the
+    /// channel with its new role) or [`BackendEvent::ChannelFollowFailed`].
     FollowChannel {
         /// Channel JID.
         jid: String,
     },
-    /// Unfollow a channel. Answered with
-    /// [`BackendEvent::ChannelUnfollowed`] or
+    /// Unfollow a channel. Answered with [`BackendEvent::ChannelUnfollowed`] or
     /// [`BackendEvent::ChannelUnfollowFailed`]. The channel's
-    /// chat stays in the roster history; the account simply
-    /// stops receiving new updates.
+    /// chat stays in the roster history; the account simply stops receiving new updates.
     UnfollowChannel {
         /// Channel JID.
         jid: String,
     },
-    /// Create a channel owned by this account. Answered with
-    /// [`BackendEvent::ChannelCreated`] or
+    /// Create a channel owned by this account. Answered with [`BackendEvent::ChannelCreated`] or
     /// [`BackendEvent::ChannelCreateFailed`].
     CreateChannel {
         /// Channel name.
@@ -273,8 +262,7 @@ pub enum BackendCommand {
     /// their server IDs, reaction counts and poll tallies.
     /// `before` pages further back by server ID (`None` asks
     /// for the newest page). The page's messages are
-    /// delivered as ordinary [`BackendEvent::MessageUpsert`]s
-    /// for the channel's chat before
+    /// delivered as ordinary [`BackendEvent::MessageUpsert`]s for the channel's chat before
     /// [`BackendEvent::ChannelHistoryFetched`] lands;
     /// failures answer [`BackendEvent::ChannelHistoryFailed`].
     FetchChannelHistory {
@@ -297,8 +285,7 @@ pub enum BackendCommand {
     },
     /// React to a channel update (an empty `emoji` removes
     /// the reaction). Channel reactions key on the update's
-    /// server ID, not its protocol ID. Answered with
-    /// [`BackendEvent::ChannelReactionSet`] or
+    /// server ID, not its protocol ID. Answered with [`BackendEvent::ChannelReactionSet`] or
     /// [`BackendEvent::ChannelReactionFailed`].
     ReactToChannelUpdate {
         /// Channel JID.
@@ -312,8 +299,7 @@ pub enum BackendCommand {
     /// poll itself arrives back through the live-update and
     /// history paths like any other update; this command
     /// answers [`BackendEvent::ChannelPollCreated`] or
-    /// [`BackendEvent::ChannelPollFailed`] for the send
-    /// outcome only.
+    /// [`BackendEvent::ChannelPollFailed`] for the send outcome only.
     CreateChannelPoll {
         /// Channel JID.
         jid: String,
@@ -327,10 +313,8 @@ pub enum BackendCommand {
     /// Vote on a channel poll. Channel poll votes key on the
     /// poll's server ID and the option names (the backend
     /// hashes them the way the protocol does); channel polls
-    /// are plaintext and carry no creation secret, unlike
-    /// chat polls. Answered with
-    /// [`BackendEvent::ChannelPollVoted`] or
-    /// [`BackendEvent::ChannelPollVoteFailed`].
+    /// are plaintext and carry no creation secret, unlike chat polls. Answered with
+    /// [`BackendEvent::ChannelPollVoted`] or [`BackendEvent::ChannelPollVoteFailed`].
     VoteChannelPoll {
         /// Channel JID.
         jid: String,
@@ -340,8 +324,7 @@ pub enum BackendCommand {
         options: Vec<String>,
     },
     /// Edit the text of an own channel update. Channel edits
-    /// key on the update's protocol ID. Answered with
-    /// [`BackendEvent::ChannelUpdateEdited`] or
+    /// key on the update's protocol ID. Answered with [`BackendEvent::ChannelUpdateEdited`] or
     /// [`BackendEvent::ChannelUpdateEditFailed`].
     EditChannelUpdate {
         /// Channel JID.
@@ -361,17 +344,14 @@ pub enum BackendCommand {
         message_id: String,
     },
     /// Fetch a channel's info-panel payload: fresh metadata
-    /// plus, for admins and owners, the admin count and a
-    /// follower sample. Answered with
-    /// [`BackendEvent::ChannelInfoFetched`] or
-    /// [`BackendEvent::ChannelInfoFailed`].
+    /// plus, for admins and owners, the admin count and a follower sample. Answered with
+    /// [`BackendEvent::ChannelInfoFetched`] or [`BackendEvent::ChannelInfoFailed`].
     FetchChannelInfo {
         /// Channel JID.
         jid: String,
     },
     /// Mute or unmute a followed channel's updates.
-    /// Answered with [`BackendEvent::ChannelMuteSet`] or
-    /// [`BackendEvent::ChannelMuteFailed`].
+    /// Answered with [`BackendEvent::ChannelMuteSet`] or [`BackendEvent::ChannelMuteFailed`].
     SetChannelMuted {
         /// Channel JID.
         jid: String,
@@ -407,8 +387,7 @@ pub enum BackendCommand {
     /// Start an outgoing group call bound to a group chat: the
     /// group's current members are rung. Answered like
     /// [`BackendCommand::StartCall`], with the call's phases on
-    /// [`BackendEvent::CallChanged`] and its roster on
-    /// [`BackendEvent::CallParticipants`].
+    /// [`BackendEvent::CallChanged`] and its roster on [`BackendEvent::CallParticipants`].
     StartGroupCall {
         /// Group chat JID.
         chat_jid: String,
@@ -416,8 +395,7 @@ pub enum BackendCommand {
         video: bool,
     },
     /// Turn the local camera on or off in the current call. On a
-    /// call that started as voice this upgrades it to video.
-    /// The confirmed state answers on
+    /// call that started as voice this upgrades it to video. The confirmed state answers on
     /// [`BackendEvent::CallVideoState`]; a failure answers with
     /// [`BackendEvent::CallControlFailed`].
     SetCallVideo {
@@ -425,74 +403,61 @@ pub enum BackendCommand {
         on: bool,
     },
     /// Send an in-call reaction (an emoji shown against my name
-    /// for the other participants). An empty emoji clears it.
-    /// A failure answers with
+    /// for the other participants). An empty emoji clears it. A failure answers with
     /// [`BackendEvent::CallControlFailed`].
     SendCallReaction {
         /// The reaction emoji, or empty to clear.
         emoji: String,
     },
-    /// Raise or lower my hand in the current group or link
-    /// call. A failure answers with
+    /// Raise or lower my hand in the current group or link call. A failure answers with
     /// [`BackendEvent::CallControlFailed`].
     SetCallHandRaised {
         /// True to raise, false to lower.
         raised: bool,
     },
-    /// Invite one more person into the current group call (and
-    /// ring them). A failure answers with
+    /// Invite one more person into the current group call (and ring them). A failure answers with
     /// [`BackendEvent::CallControlFailed`].
     InviteCallParticipant {
         /// JID of the person to invite.
         jid: String,
     },
-    /// Create a call link others can join. Answered with
-    /// [`BackendEvent::CallLinkCreated`] or
+    /// Create a call link others can join. Answered with [`BackendEvent::CallLinkCreated`] or
     /// [`BackendEvent::CallLinkFailed`].
     CreateCallLink {
         /// True for a video link, false for an audio link.
         video: bool,
     },
-    /// Read a call link's facts (creator, kind, waiting room)
-    /// before joining it. Answered with
-    /// [`BackendEvent::CallLinkPreview`] or
-    /// [`BackendEvent::CallLinkFailed`].
+    /// Read a call link's facts (creator, kind, waiting room) before joining it. Answered with
+    /// [`BackendEvent::CallLinkPreview`] or [`BackendEvent::CallLinkFailed`].
     PreviewCallLink {
         /// The link's URL or bare token.
         link: String,
     },
-    /// Join a call through a call link. The call then behaves
-    /// like a group call: phases on
-    /// [`BackendEvent::CallChanged`], roster on
-    /// [`BackendEvent::CallParticipants`]. When the link's
+    /// Join a call through a call link. The call then behaves like a group call: phases on
+    /// [`BackendEvent::CallChanged`], roster on [`BackendEvent::CallParticipants`]. When the link's
     /// waiting room requires approval, the call sits in
     /// Connecting until the host admits this device; a denial
-    /// or a join failure ends it with the reason on the Ended
-    /// phase change.
+    /// or a join failure ends it with the reason on the Ended phase change.
     JoinCallLink {
         /// The link's URL or bare token.
         link: String,
         /// The link's kind, as its preview reported it: a video
-        /// link must be joined with video endpoints, an audio
-        /// link without them.
+        /// link must be joined with video endpoints, an audio link without them.
         video: bool,
     },
-    /// Let one waiting person into the current call (host
-    /// side). A failure answers with
+    /// Let one waiting person into the current call (host side). A failure answers with
     /// [`BackendEvent::CallControlFailed`].
     AdmitWaitingUser {
         /// JID of the waiting person.
         jid: String,
     },
-    /// Refuse one waiting person entry to the current call
-    /// (host side). A failure answers with
+    /// Refuse one waiting person entry to the current call (host side). A failure answers with
     /// [`BackendEvent::CallControlFailed`].
     DenyWaitingUser {
         /// JID of the waiting person.
         jid: String,
     },
-    /// Turn the current call's waiting-room approval on or off
-    /// (host side). A failure answers with
+    /// Turn the current call's waiting-room approval on or off (host side). A failure answers with
     /// [`BackendEvent::CallControlFailed`].
     SetCallApproval {
         /// True to require approval, false to let link guests
@@ -587,8 +552,7 @@ pub enum BackendCommand {
     /// in its archive, so an event from an earlier session
     /// stays answerable and its incoming responses stay
     /// decryptable in this one. The event counterpart of
-    /// [`BackendCommand::RegisterPollSecret`]; registering is
-    /// silent: no event answers it.
+    /// [`BackendCommand::RegisterPollSecret`]; registering is silent: no event answers it.
     RegisterEventSecret {
         /// Chat JID.
         chat_jid: String,
@@ -603,8 +567,7 @@ pub enum BackendCommand {
     /// replaces the whole event payload (the protocol has no
     /// field-level patch), so every field rides along; a
     /// cancellation is the same edit with `canceled` set. The
-    /// edit is encrypted under the event's creation secret,
-    /// so it needs the secret the same way
+    /// edit is encrypted under the event's creation secret, so it needs the secret the same way
     /// [`BackendCommand::RespondEvent`] does. A landed edit is
     /// reported back as [`BackendEvent::EventEdited`] with
     /// `from_me` semantics through the message flow; a refused
@@ -758,8 +721,7 @@ pub enum BackendCommand {
     /// `contact_blacklist`, `match_last_seen`, `known`). The
     /// backend validates the value against the category and
     /// refuses pairs the category does not accept, and refuses
-    /// `contact_blacklist` outright: it names an exception list
-    /// this command cannot carry (that is
+    /// `contact_blacklist` outright: it names an exception list this command cannot carry (that is
     /// [`BackendCommand::SetPrivacyExceptions`]' job).
     SetPrivacy {
         /// One of: `last`, `online`, `profile`, `status`,
@@ -773,8 +735,7 @@ pub enum BackendCommand {
     /// contacts excepted. Only the categories the protocol
     /// gives a disallowed list are accepted (`last`, `profile`,
     /// `status`, `groupadd`); anything else is refused with an
-    /// [`BackendEvent::Error`]. Answered like
-    /// [`BackendCommand::SetPrivacy`]: a fresh
+    /// [`BackendEvent::Error`]. Answered like [`BackendCommand::SetPrivacy`]: a fresh
     /// [`BackendEvent::PrivacyState`] on success, an error and
     /// the re-asserted state on failure, carrying the confirmed
     /// exception lists (see [`BackendEvent::PrivacyState`]).
@@ -798,32 +759,27 @@ pub enum BackendCommand {
     /// Each field is independent: `None` leaves that part of the
     /// profile untouched, so one Save in the editor is one
     /// command carrying exactly the fields the user changed.
-    ///
     /// The backend applies the given fields and answers with a
     /// fresh [`BackendEvent::OwnProfile`] re-read; on failure it
     /// answers [`BackendEvent::OwnProfileSaveFailed`] and then
-    /// the same re-read, so the UI can show the failure and fall
-    /// back to the state the server kept.
+    /// the same re-read, so the UI can show the failure and fall back to the state the server kept.
     UpdateOwnProfile {
         /// New push name (display name), when changed. An empty
-        /// or all-whitespace name is refused: WhatsApp requires
-        /// a name.
+        /// or all-whitespace name is refused: WhatsApp requires a name.
         name: Option<String>,
         /// New About / text status, when changed. An empty
         /// string clears the About.
         about: Option<String>,
         /// New profile picture, when changed: `Some(Some(jpeg))`
         /// sets the picture to the given JPEG bytes (the caller
-        /// crops and sizes it, the protocol carries it as is),
-        /// `Some(None)` removes the picture.
+        /// crops and sizes it, the protocol carries it as is), `Some(None)` removes the picture.
         photo: Option<Option<Vec<u8>>>,
     },
     /// Forward a message to another chat. The real backend can
     /// only forward messages it saw during this session (it needs
     /// the original protocol payload); the fake backend forwards
     /// from its scripted set. View-once media is refused by both
-    /// backends with an `Error` event: media the sender marked
-    /// view-once is never relayed.
+    /// backends with an `Error` event: media the sender marked view-once is never relayed.
     ForwardMessage {
         /// Source chat JID.
         from_chat_jid: String,
@@ -897,8 +853,7 @@ pub enum BackendCommand {
         group_jids: Vec<String>,
     },
     /// Unlink subgroups from a community. Members keep their
-    /// place in the unlinked groups themselves; only the
-    /// community tie is cut. Answered like
+    /// place in the unlinked groups themselves; only the community tie is cut. Answered like
     /// [`BackendCommand::LinkCommunityGroups`], with a
     /// [`BackendEvent::CommunityGroupsUnlinked`] event.
     UnlinkCommunityGroups {
@@ -930,8 +885,7 @@ pub enum BackendCommand {
     },
     /// Deactivate a community. The server unlinks its subgroups
     /// rather than deleting them. Answered with a
-    /// [`BackendEvent::CommunityDeactivated`] event. Failures
-    /// surface as an `Error` event.
+    /// [`BackendEvent::CommunityDeactivated`] event. Failures surface as an `Error` event.
     DeactivateCommunity {
         /// Community (parent group) JID.
         community_jid: String,
@@ -953,8 +907,7 @@ pub enum BackendCommand {
         /// Which operation.
         op: ParticipantOp,
     },
-    /// Add participants to a group and share recent history
-    /// with the ones who were added. The added
+    /// Add participants to a group and share recent history with the ones who were added. The added
     /// participants are the share's audience: the bundle goes
     /// to them and to this account's other devices only.
     /// Answered with a [`BackendEvent::GroupHistoryReported`]
@@ -967,21 +920,17 @@ pub enum BackendCommand {
         /// Participant JIDs or phone numbers to add.
         participants: Vec<String>,
         /// Recent plain-text history from the app's archive,
-        /// oldest first. The library applies its own
-        /// eligibility policy and window to these.
+        /// oldest first. The library applies its own eligibility policy and window to these.
         history: Vec<HistoryMessageRecord>,
     },
     /// Resume a group history share whose prepared bundle the
-    /// backend kept after a retryable failure. The
-    /// members are NOT added again. Answered with a
-    /// [`BackendEvent::GroupHistoryReported`] event whose add
-    /// lists are empty.
+    /// backend kept after a retryable failure. The members are NOT added again. Answered with a
+    /// [`BackendEvent::GroupHistoryReported`] event whose add lists are empty.
     RetryGroupHistoryShare {
         /// Group JID.
         chat_jid: String,
     },
-    /// Set or clear this account's own member label in a
-    /// group. An empty label clears it. Answered
+    /// Set or clear this account's own member label in a group. An empty label clears it. Answered
     /// with [`BackendEvent::MemberLabelSet`], or
     /// [`BackendEvent::MemberLabelFailed`] when the send
     /// failed.
@@ -1121,6 +1070,62 @@ pub enum BackendCommand {
         chat_jid: String,
         /// True for locked mode.
         locked: bool,
+    },
+    /// Set who can add members to a group (the official
+    /// client's group permissions row). Answered with a
+    /// `GroupPermissionsState` event.
+    SetGroupMemberAddMode {
+        /// Group JID.
+        chat_jid: String,
+        /// True when only admins can add members.
+        admins_only: bool,
+    },
+    /// Set who can share a group's invite link (the official
+    /// client's group permissions row). Answered with a
+    /// `GroupPermissionsState` event.
+    SetGroupMemberLinkMode {
+        /// Group JID.
+        chat_jid: String,
+        /// True when only admins can share the invite link.
+        admins_only: bool,
+    },
+    /// Restrict frequently-forwarded messages in a group.
+    /// Answered with a `GroupPermissionsState` event.
+    SetGroupNoFrequentlyForwarded {
+        /// Group JID.
+        chat_jid: String,
+        /// True to restrict frequently-forwarded messages.
+        restrict: bool,
+    },
+    /// Set whether members can send messages to the group's
+    /// admins for review (the official client's Send for admin
+    /// review setting). Answered with a
+    /// `GroupPermissionsState` event.
+    SetGroupAllowAdminReports {
+        /// Group JID.
+        chat_jid: String,
+        /// True to allow reports to admins.
+        allow: bool,
+    },
+    /// Set a group's limit sharing mode (the official
+    /// client's advanced chat privacy setting for groups:
+    /// limits how messages and media can be shared outside
+    /// the group). Answered with a `GroupPermissionsState`
+    /// event.
+    SetGroupLimitSharing {
+        /// Group JID.
+        chat_jid: String,
+        /// True to limit sharing outside the group.
+        enabled: bool,
+    },
+    /// Fetch what an invite link points at without joining:
+    /// the group's name and member count, like the preview
+    /// the official client shows before a join. Answered
+    /// with a `GroupInviteInfo` or `GroupInviteInfoFailed`
+    /// event.
+    FetchGroupInviteInfo {
+        /// The full invite link or just its code.
+        link: String,
     },
     /// Join a group from an invite link or bare invite code.
     /// Answered with a `ChatUpsert` for the joined group.

@@ -1,4 +1,4 @@
-use crate::state::{App, LIST_PANEL_WIDTH};
+use crate::state::App;
 use eframe::egui::{self, Sense};
 
 impl App {
@@ -283,9 +283,11 @@ impl App {
 
 impl App {
     /// The left list panel in the shape the layout mode needs:
-    /// in the two-pane shell its width is the fixed measured
-    /// native width ([`LIST_PANEL_WIDTH`], state.rs): the
-    /// owner's layout ruling fixes the panel there, with no
+    /// in the two-pane shell its width follows the reference
+    /// client's horizontal rule
+    /// ([`crate::state::list_panel_width`], state.rs): the
+    /// measured desktop floor, the share growth on wide
+    /// windows, the yield in the narrow band, with no
     /// drag splitter and no stored split position. The width
     /// is set exactly on every frame rather than offered as
     /// the panel's default size: egui's resizable panel
@@ -306,7 +308,8 @@ impl App {
         if self.shell.single_pane {
             egui::Panel::left("chat_list").exact_size(root.available_width()).resizable(false)
         } else {
-            egui::Panel::left("chat_list").exact_size(LIST_PANEL_WIDTH).resizable(false)
+            let width = crate::state::list_panel_width(root.ctx().content_rect().width());
+            egui::Panel::left("chat_list").exact_size(width).resizable(false)
         }
     }
 }

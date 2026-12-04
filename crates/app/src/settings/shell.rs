@@ -103,7 +103,7 @@ impl App {
         // profile panel is open it takes the left panel's
         // place instead (the native S5 layout: the editor
         // stays in the list zone).
-        let width = crate::state::LIST_PANEL_WIDTH;
+        let width = crate::state::list_panel_width(root.ctx().content_rect().width());
         let profile_open = self.panels.my_profile_open;
         let page_open =
             !profile_open && (self.shell.settings_dest_open || self.panels.settings_blocked_open);

@@ -650,26 +650,29 @@ pub(crate) enum LayoutMode {
     Portrait,
 }
 
-/// The shell's width budget: the
-/// rail takes a fixed 64, the list panel takes its fixed
-/// measured width, and the conversation column has a
-/// minimum of 550, the narrowest column that still holds
-/// the composer pill and readable bubbles. The yield order
-/// when width runs short is fixed: the info dock yields
-/// first (it caps itself at a share of the content zone),
-/// and only when the fixed list width plus the chat
-/// minimum cannot fit does the shell switch to single-pane.
-/// The rail width is the native client's measured width:
-/// across the owner's native captures the rail spans 80
-/// screenshot px at his 125 percent display scaling, which
-/// is 64 points, and its selected circle spans 50 px,
-/// which is 40 points (see `rail_button` in ui-kit). An
-/// earlier settle took 76 from the rail's share of a
-/// desktop window; that proportion anchor was circular in
-/// the same way the old panel width was (see
+/// The shell's width budget, following the reference
+/// client's horizontal rule (owner ruling, 5 Dec 2026:
+/// the left side follows WA, the horizontal proportions
+/// exact). The rail takes its fixed width, the list panel
+/// takes the width [`list_panel_width`] computes for the
+/// window, and the conversation takes what remains. The
+/// yield order when width runs short is fixed: the info
+/// dock yields first (it caps itself at a share of the
+/// content zone), then the list panel yields (it gives up
+/// its desktop width so the conversation keeps its
+/// narrow floor), and only when even the panel's narrow
+/// floor plus that floor cannot fit does the shell switch
+/// to single-pane. The rail width is the native client's
+/// measured width: across the owner's native captures the
+/// rail spans 80 screenshot px at his 125 percent display
+/// scaling, which is 64 points, and its selected circle
+/// spans 50 px, which is 40 points (see `rail_button` in
+/// ui-kit). An earlier settle took 76 from the rail's
+/// share of a desktop window; that proportion anchor was
+/// circular in the same way the old panel width was (see
 /// [`LIST_PANEL_WIDTH`]).
 pub(crate) const RAIL_WIDTH: f32 = 64.0;
-/// The list panel's fixed width, in points: the native
+/// The list panel's desktop width, in points: the native
 /// client's measured panel width. The owner's captures of
 /// the native Windows client and of this app come from
 /// the same machine at the same 125 percent display
@@ -684,21 +687,81 @@ pub(crate) const RAIL_WIDTH: f32 = 64.0;
 /// the owner's side-by-side check
 /// caught the panel rendering about 92 points too wide.
 /// The owner's layout ruling (1 Dec 2026) fixes the panel
-/// at this width: it is not draggable and no stored split
-/// position survives.
+/// against dragging: it is not draggable and no stored
+/// split position survives. The 440 is the rule's floor,
+/// not the whole rule: see [`list_panel_width`].
 pub(crate) const LIST_PANEL_WIDTH: f32 = 440.0;
-/// The conversation column's minimum width.
+/// The list panel's share of the window width: past the
+/// desktop floor the reference client's panel grows at
+/// this share of the window. The native evidence on file
+/// reads exactly a share with a floor: about 30 percent
+/// at the wide end (about 580 px on a 1907 px window,
+/// riset-nui report) while holding the 440 floor across
+/// the 1077 to 1498 point windows of the fixed-list
+/// measurement. WA Web's vendored stylesheet carries the
+/// same shape for its side pane (flex-basis 30 percent,
+/// with min-width classes at 300 and 440).
+pub(crate) const LIST_PANEL_SHARE: f32 = 0.30;
+/// The list panel's narrow floor, in points: in the
+/// narrow two-pane band the panel yields toward this
+/// width before the shell gives up the second pane (WA
+/// Web's side-pane min-width, 300, in the vendored
+/// stylesheet).
+pub(crate) const LIST_PANEL_MIN_WIDTH: f32 = 300.0;
+/// The conversation column's minimum width in the
+/// desktop band: the narrowest column that still holds
+/// the composer pill and readable bubbles, the width the
+/// two-pane shell guarantees from the desktop sum up,
+/// and the width under which the info dock overlays
+/// instead of taking a column.
 pub(crate) const CHAT_MIN_WIDTH: f32 = 550.0;
+/// The conversation column's narrow floor, in points:
+/// in the narrow two-pane band the list panel yields so
+/// the conversation never drops under this width (WA
+/// Web's conversation min-width class, 440, in the
+/// vendored stylesheet).
+pub(crate) const CHAT_FLOOR_WIDTH: f32 = 440.0;
 
-/// The window width where the two-pane shell stops working:
-/// the rail plus the list at its fixed width
-/// ([`LIST_PANEL_WIDTH`]) plus the conversation at its
-/// minimum. Above it the two panes always render and the
-/// conversation never drops under its minimum; below it,
-/// keeping both panes only crushes the conversation under
-/// that minimum (the graded small-width failure), so the
-/// shell switches to single-pane instead.
-pub(crate) const SINGLE_PANE_BREAKPOINT: f32 = RAIL_WIDTH + LIST_PANEL_WIDTH + CHAT_MIN_WIDTH;
+/// The list panel's width at a window width, in points:
+/// the reference client's rule as the evidence on file
+/// states it. The panel is its desktop floor
+/// ([`LIST_PANEL_WIDTH`]) or its share of the window
+/// ([`LIST_PANEL_SHARE`]), whichever is wider, so wide
+/// windows grow the panel past the floor; when the
+/// window is too narrow for the floor plus the
+/// conversation's narrow floor ([`CHAT_FLOOR_WIDTH`]),
+/// the panel yields toward its narrow floor
+/// ([`LIST_PANEL_MIN_WIDTH`]) and the conversation
+/// keeps the floor instead. Still not draggable: the
+/// width is a pure function of the window width, and no
+/// stored split position survives (owner ruling,
+/// 1 Dec 2026).
+pub(crate) fn list_panel_width(window_width: f32) -> f32 {
+    let grown = (window_width * LIST_PANEL_SHARE).max(LIST_PANEL_WIDTH);
+    let yield_cap = window_width - RAIL_WIDTH - CHAT_FLOOR_WIDTH;
+    grown.min(yield_cap).max(LIST_PANEL_MIN_WIDTH)
+}
+
+/// The window width where the two-pane shell stops
+/// working: the rail plus the list at its narrow floor
+/// ([`LIST_PANEL_MIN_WIDTH`]) plus the conversation at
+/// its narrow floor ([`CHAT_FLOOR_WIDTH`]). Above it the
+/// two panes always render: from the desktop sum (rail +
+/// [`LIST_PANEL_WIDTH`] + [`CHAT_MIN_WIDTH`], 1054) up,
+/// the list holds its rule width and the conversation
+/// keeps at least its desktop minimum, and in the narrow
+/// band between this breakpoint and that sum the list
+/// yields instead (see [`list_panel_width`]), so the
+/// conversation is never crushed under its narrow floor.
+/// Below the breakpoint even the yielded list plus the
+/// floored conversation cannot fit, so the shell
+/// switches to single-pane instead. (Before the
+/// 5 Dec 2026 ruling the breakpoint was the desktop sum
+/// itself, 1054, and every window under it fell back to
+/// the full-width list: the left side the owner flagged
+/// as too wide.)
+pub(crate) const SINGLE_PANE_BREAKPOINT: f32 =
+    RAIL_WIDTH + LIST_PANEL_MIN_WIDTH + CHAT_FLOOR_WIDTH;
 
 /// The phone-shape gate for the portrait mode: the height
 /// must clear the width by this factor before the window
@@ -4577,12 +4640,11 @@ mod tests {
 
     /// The layout-mode decision over the owner's grading set:
     /// the portrait phone sizes land in the native portrait
-    /// mode, the square and landscape small sizes keep the
-    /// single-pane shell, the passing desktop sizes stay
+    /// mode, the passing desktop sizes stay
     /// two-pane, and the two-pane switch happens exactly at the
     /// breakpoint, which is the layout's own constants added up
-    /// (rail + list panel + the narrowest honest conversation
-    /// column). Portrait is the phone shape only: the height
+    /// (rail + the list's narrow floor + the conversation's
+    /// narrow floor). Portrait is the phone shape only: the height
     /// must clear the width by the aspect gate, so a square
     /// window, and any milder rectangle, is not portrait.
     #[test]
@@ -4590,17 +4652,23 @@ mod tests {
         use super::{
             layout_mode_for_size, LayoutMode, PORTRAIT_MIN_ASPECT, SINGLE_PANE_BREAKPOINT,
         };
-        // The breakpoint is the width budget's floor: rail +
-        // list at its fixed width + conversation at its minimum.
-        assert_eq!(SINGLE_PANE_BREAKPOINT, 64.0 + 440.0 + 550.0);
+        // The breakpoint is the width budget's narrow
+        // floor: rail + list at its narrow floor +
+        // conversation at its narrow floor. (The desktop
+        // sum, rail + 440 + 550 = 1054, is where the full
+        // desktop guarantee starts, not where two-pane
+        // starts: since the 5 Dec 2026 ruling the band
+        // between the two sums stays two-pane with the
+        // list yielding.)
+        assert_eq!(SINGLE_PANE_BREAKPOINT, 64.0 + 300.0 + 440.0);
         // The graded set, as (width, height) pairs.
         for (w, h) in [(360.0, 800.0), (390.0, 844.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
         }
-        for (w, h) in [(600.0, 600.0), (800.0, 800.0), (844.0, 390.0)] {
+        for (w, h) in [(600.0, 600.0), (800.0, 800.0), (800.0, 390.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::SinglePane, "{w}x{h}");
         }
-        for (w, h) in [(1180.0, 820.0), (1440.0, 900.0)] {
+        for (w, h) in [(1180.0, 820.0), (1440.0, 900.0), (844.0, 390.0), (930.0, 800.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::TwoPane, "{w}x{h}");
         }
         // The owner's matrix (4 Dec 2026): the bar belongs to
@@ -4616,7 +4684,19 @@ mod tests {
         for (w, h) in
             [(480.0, 800.0), (800.0, 800.0), (1024.0, 768.0), (900.0, 700.0), (768.0, 1024.0)]
         {
+            assert_ne!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
+        }
+        // The matrix's exact modes under the current width
+        // rule: the sub-breakpoint sizes take turns, and
+        // the two desktop rectangles inside the narrow
+        // band (1024x768, 900x700) stay two-pane with the
+        // list yielded (5 Dec 2026 ruling) instead of
+        // falling back to the full-width list.
+        for (w, h) in [(480.0, 800.0), (800.0, 800.0), (768.0, 1024.0)] {
             assert_eq!(layout_mode_for_size(w, h), LayoutMode::SinglePane, "{w}x{h}");
+        }
+        for (w, h) in [(1024.0, 768.0), (900.0, 700.0)] {
+            assert_eq!(layout_mode_for_size(w, h), LayoutMode::TwoPane, "{w}x{h}");
         }
         // The portrait boundary is the aspect gate itself:
         // exactly at it the window is a phone, one point
@@ -4636,28 +4716,36 @@ mod tests {
     }
 
     /// At the threshold width the
-    /// conversation pane renders at exactly its minimum:
-    /// the mode is two-pane, and one point below the
-    /// threshold the shell is single-pane. The threshold is
-    /// rail plus the fixed list width plus the conversation
-    /// minimum, so at every two-pane width the conversation
-    /// keeps at least its minimum, the guarantee the base
-    /// layout made when the panel still yielded.
+    /// conversation pane renders at exactly its narrow
+    /// floor: the mode is two-pane, the list sits at its
+    /// narrow floor, and one point below the threshold
+    /// the shell is single-pane. The threshold is rail
+    /// plus the list's narrow floor plus the
+    /// conversation's narrow floor. At the desktop sum
+    /// (rail + the list's desktop width + the
+    /// conversation's desktop minimum) the conversation
+    /// renders at exactly that minimum, and it only grows
+    /// from there.
     #[test]
     fn conversation_pane_renders_at_the_threshold_width() {
         use super::{
-            layout_mode_for_size, LayoutMode, CHAT_MIN_WIDTH, LIST_PANEL_WIDTH, RAIL_WIDTH,
-            SINGLE_PANE_BREAKPOINT,
+            layout_mode_for_size, list_panel_width, LayoutMode, CHAT_FLOOR_WIDTH, CHAT_MIN_WIDTH,
+            LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH, RAIL_WIDTH, SINGLE_PANE_BREAKPOINT,
         };
         assert_eq!(
             SINGLE_PANE_BREAKPOINT,
-            RAIL_WIDTH + LIST_PANEL_WIDTH + CHAT_MIN_WIDTH,
-            "the threshold is rail plus the fixed list width plus conversation-minimum"
+            RAIL_WIDTH + LIST_PANEL_MIN_WIDTH + CHAT_FLOOR_WIDTH,
+            "the threshold is rail plus the yielded list plus the floored conversation"
         );
         // The invariant the threshold exists for: at the
-        // threshold the conversation remainder is exactly
-        // its minimum, and it only grows from there.
-        assert_eq!(SINGLE_PANE_BREAKPOINT - RAIL_WIDTH - LIST_PANEL_WIDTH, CHAT_MIN_WIDTH);
+        // threshold the list is at its narrow floor and
+        // the conversation remainder is exactly its
+        // narrow floor.
+        assert_eq!(list_panel_width(SINGLE_PANE_BREAKPOINT), LIST_PANEL_MIN_WIDTH);
+        assert_eq!(
+            SINGLE_PANE_BREAKPOINT - RAIL_WIDTH - list_panel_width(SINGLE_PANE_BREAKPOINT),
+            CHAT_FLOOR_WIDTH
+        );
         assert_eq!(
             layout_mode_for_size(SINGLE_PANE_BREAKPOINT, 600.0),
             LayoutMode::TwoPane,
@@ -4668,22 +4756,50 @@ mod tests {
             LayoutMode::SinglePane,
             "below the threshold the panes take turns"
         );
+        // The desktop guarantee above the band: at the
+        // desktop sum the conversation renders at exactly
+        // its desktop minimum.
+        let desktop_sum = RAIL_WIDTH + LIST_PANEL_WIDTH + CHAT_MIN_WIDTH;
+        assert_eq!(desktop_sum - RAIL_WIDTH - list_panel_width(desktop_sum), CHAT_MIN_WIDTH);
     }
 
-    /// The list panel's width is the fixed measured native
-    /// width: the pin guards the settled value (440 points,
-    /// the native panel's 550 screenshot px at the owner's
-    /// 125 percent display scaling; see the constant's doc)
-    /// against silent drift, and the width the shell hands
-    /// the panel is that constant at every window width, with
-    /// the conversation taking whatever remains.
+    /// The list panel's width follows the reference
+    /// client's rule (owner ruling, 5 Dec 2026): the pin
+    /// guards the settled floor value (440 points, the
+    /// native panel's 550 screenshot px at the owner's
+    /// 125 percent display scaling; see the constant's
+    /// doc) against silent drift, wide windows grow the
+    /// panel at its 30 percent share, and in the narrow
+    /// band the panel yields so the conversation keeps
+    /// its narrow floor, down to the panel's own narrow
+    /// floor.
     #[test]
-    fn list_panel_width_is_the_fixed_measured_native_width() {
-        use super::{LIST_PANEL_WIDTH, RAIL_WIDTH};
+    fn list_panel_width_follows_the_native_rule() {
+        use super::{list_panel_width, LIST_PANEL_WIDTH, RAIL_WIDTH};
         assert_eq!(LIST_PANEL_WIDTH, 440.0, "the settled native panel width");
-        // At the screenshot proof size the conversation
-        // keeps a readable column beside the fixed panel.
-        assert_eq!(1280.0 - RAIL_WIDTH - LIST_PANEL_WIDTH, 776.0);
+        let close = |a: f32, b: f32| (a - b).abs() < 0.01;
+        // (window, panel, conversation) across the graded
+        // widths: the share rules the wide end, the floor
+        // the desktop band, the yield the narrow band.
+        for (w, panel, conversation) in [
+            (1920.0, 576.0, 1280.0),
+            (1500.0, 450.0, 986.0),
+            (1280.0, 440.0, 776.0),
+            (1100.0, 440.0, 596.0),
+            (1000.0, 440.0, 496.0),
+            (944.0, 440.0, 440.0),
+            (930.0, 426.0, 440.0),
+            (850.0, 346.0, 440.0),
+            (804.0, 300.0, 440.0),
+        ] {
+            let p = list_panel_width(w);
+            assert!(close(p, panel), "panel at {w}: {p} != {panel}");
+            assert!(
+                close(w - RAIL_WIDTH - p, conversation),
+                "conversation at {w}: {} != {conversation}",
+                w - RAIL_WIDTH - p
+            );
+        }
     }
 
     /// The mode is decided on the window's PHYSICAL size: the
@@ -4705,22 +4821,22 @@ mod tests {
             layout_mode_for_content(Vec2::new(390.0 / 0.9, 844.0 / 0.9), 0.9),
             LayoutMode::Portrait
         );
-        // The scaled-desktop crush: a window of 1085 physical
-        // pixels at 1.25 display scaling has 868 points, under
+        // The scaled-desktop crush: a window of 1000 physical
+        // pixels at 1.25 display scaling has 800 points, under
         // the breakpoint in the points the budget spends, so
         // it goes single-pane even though the physical size
         // clears the breakpoint.
-        assert_eq!(layout_mode_for_content(Vec2::new(868.0, 700.0), 1.0), LayoutMode::SinglePane);
+        assert_eq!(layout_mode_for_content(Vec2::new(800.0, 700.0), 1.0), LayoutMode::SinglePane);
         // Stability from the single-pane side: at the
         // single-pane density (0.95) the same window renders
-        // at 947 points, which must NOT flip it back to
-        // two-pane (947 x 0.95 = 900, still under).
-        assert_eq!(layout_mode_for_content(Vec2::new(947.0, 700.0), 0.95), LayoutMode::SinglePane);
+        // at 840 points, which must NOT flip it back to
+        // two-pane (840 x 0.95 = 798, still under).
+        assert_eq!(layout_mode_for_content(Vec2::new(840.0, 700.0), 0.95), LayoutMode::SinglePane);
         // Just past the breakpoint in budget space it does
         // switch (1220 x 0.95 = 1159).
         assert_eq!(layout_mode_for_content(Vec2::new(1220.0, 700.0), 0.95), LayoutMode::TwoPane);
         // At 1.0 the content size is the budget size.
-        assert_eq!(layout_mode_for_content(Vec2::new(844.0, 390.0), 1.0), LayoutMode::SinglePane);
+        assert_eq!(layout_mode_for_content(Vec2::new(800.0, 390.0), 1.0), LayoutMode::SinglePane);
     }
 
     /// Text size never depends on the layout mode: the

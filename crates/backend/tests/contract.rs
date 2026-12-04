@@ -2373,4 +2373,3 @@ fn username_lookup_failures_and_key_gate_stay_distinct() {
     }
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
-

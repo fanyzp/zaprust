@@ -58,8 +58,6 @@ enum EmptyAction {
     TextStatus,
     /// Open the system picker for a photo or video status.
     MediaStatus,
-    /// Open the Channels panel's create form.
-    CreateChannel,
     /// Open the Channels panel's find-by-link form.
     ExploreChannels,
 }
@@ -542,24 +540,17 @@ impl App {
                         }
                     }
                     Screen::Channels => {
-                        if shortcut_circle(
-                            ui,
-                            t,
-                            "channels_create",
-                            crate::icons::Icon::Plus,
-                            &crate::i18n::t("empty.channels_create"),
-                            cx - 64.0,
-                            y,
-                        ) {
-                            action = Some(EmptyAction::CreateChannel);
-                        }
+                        // One circle only: native's Find
+                        // channels state carries Explore
+                        // alone, centred. Creation lives in
+                        // the Channels panel header, not here.
                         if shortcut_circle(
                             ui,
                             t,
                             "channels_explore",
                             crate::icons::Icon::GridView,
                             &crate::i18n::t("empty.channels_explore"),
-                            cx + 64.0,
+                            cx,
                             y,
                         ) {
                             action = Some(EmptyAction::ExploreChannels);
@@ -661,10 +652,6 @@ impl App {
             }
             Some(EmptyAction::MediaStatus) => {
                 self.pick_status_media();
-            }
-            Some(EmptyAction::CreateChannel) => {
-                self.panels.channel_create_open = true;
-                self.panels.channel_find_open = false;
             }
             Some(EmptyAction::ExploreChannels) => {
                 self.panels.channel_find_open = true;

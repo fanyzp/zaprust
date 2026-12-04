@@ -2049,6 +2049,7 @@ impl crate::state::App {
 }
 
 #[cfg(test)]
+mod mirror_pruning_tests;
 #[cfg(test)]
 mod reaction_tests {
     use super::*;

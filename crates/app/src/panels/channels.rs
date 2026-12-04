@@ -81,6 +81,11 @@ fn channel_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
                 ui.close();
             }
         });
+    crate::anim::stock_popup_enter(
+        anchor.ctx(),
+        egui::Popup::default_response_id(anchor),
+        anchor.rect.center(),
+    );
     picked
 }
 

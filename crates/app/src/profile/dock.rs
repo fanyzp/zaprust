@@ -581,6 +581,11 @@ pub(super) fn ephemeral_menu(
                 }
             }
         });
+    crate::anim::stock_popup_enter(
+        resp.ctx(),
+        egui::Popup::default_response_id(resp),
+        resp.rect.center(),
+    );
 }
 
 /// The verify-security-code panel body. It paints only real

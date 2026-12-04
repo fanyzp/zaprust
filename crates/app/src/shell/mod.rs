@@ -202,9 +202,11 @@ impl eframe::App for App {
         } else if self.shell.screen == Screen::Updates {
             self.draw_updates(ui);
         } else if self.shell.screen == Screen::Settings {
-            // Settings fills the content area: nav and page side
-            // by side in two-pane mode, one at a time in
-            // single-pane mode (see draw_settings).
+            // Settings lives in the left panel in both layouts:
+            // the menu list, with a picked row's page drilled
+            // into the same panel; single-pane shows the same
+            // two steps full-width, one at a time (see
+            // draw_settings).
             self.draw_settings(ui);
         } else if self.shell.screen == Screen::Debug {
             self.draw_simple_list_panel(ui, "Debug");

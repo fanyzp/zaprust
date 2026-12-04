@@ -92,16 +92,20 @@ impl App {
             return;
         }
         // Two-pane: the settings panel replaces the chat list
-        // at the standard list-panel width, and the content
-        // area on its right shows the picked row's page, or
-        // the empty conversation placeholder until a row is
-        // picked (the native landing state). While the Edit
+        // at the standard list-panel width, and a picked row's
+        // page drills into that same panel (the native drill:
+        // the panel's content swaps from the menu list to the
+        // page, and the page's back step returns to the list).
+        // The content area on the right never carries a
+        // settings page: it keeps the empty conversation
+        // placeholder in every settings state. While the Edit
         // profile panel is open it takes the left panel's
         // place instead (the native S5 layout: the editor
-        // stays in the list zone, the right side keeps the
-        // landing placeholder).
+        // stays in the list zone).
         let width = crate::state::LIST_PANEL_WIDTH;
         let profile_open = self.panels.my_profile_open;
+        let page_open =
+            !profile_open && (self.shell.settings_dest_open || self.panels.settings_blocked_open);
         let mut profile_intents = crate::profile::MyProfileIntents::default();
         let panel = egui::Panel::left("settings_panel")
             .exact_size(width)
@@ -113,31 +117,53 @@ impl App {
             .show(root, |ui| {
                 if profile_open {
                     profile_intents = self.settings_my_profile_body(ui, t);
+                } else if page_open {
+                    self.settings_panel_page(ui, t);
                 } else {
                     self.settings_panel_body(ui, t);
                 }
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         self.apply_my_profile_intents(profile_intents);
-        if !profile_open && (self.shell.settings_dest_open || self.panels.settings_blocked_open) {
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
-                root,
-                |ui| {
-                    egui::Frame::new().inner_margin(Margin::symmetric(28, SP_SECTION as i8)).show(
-                        ui,
-                        |ui| {
-                            self.settings_page(ui, t);
-                        },
-                    );
-                },
-            );
-        } else {
-            // The native landing state: the ordinary Chats
-            // empty state on the right while Settings is
-            // open, the same placeholder the conversation
-            // pane shows when no chat is selected.
-            self.draw_conversation_placeholder(root);
+        // The native landing state: the ordinary Chats empty
+        // state on the right while Settings is open, the same
+        // placeholder the conversation pane shows when no
+        // chat is selected.
+        self.draw_conversation_placeholder(root);
+    }
+
+    /// A picked row's page inside the two-pane left panel:
+    /// the shared back header (chevron plus the row's title)
+    /// over the page, and its back step closes the
+    /// destination so the panel shows the menu list again.
+    /// The Chats page and the blocked-contacts page draw
+    /// their own back headers, so the shared one is skipped
+    /// for them, the same rule the single-pane layout uses.
+    fn settings_panel_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+        if !self.panels.settings_blocked_open && self.settings.settings_tab != "Chats" {
+            ui.horizontal(|ui| {
+                if crate::widgets::icon_button(
+                    ui,
+                    t,
+                    crate::icons::Icon::ChevronLeft,
+                    32.0,
+                    &crate::i18n::t("common.back"),
+                    None,
+                )
+                .clicked()
+                {
+                    self.shell.settings_dest_open = false;
+                    self.shell.settings_page_open = false;
+                }
+                ui.add_space(SP_1);
+                ui.label(
+                    RichText::new(tab_label(self.settings.settings_tab))
+                        .font(crate::theme::semibold(19.0)),
+                );
+            });
+            ui.add_space(SP_3_5);
         }
+        self.settings_page(ui, t);
     }
 
     /// Single-pane Settings: the panel takes the whole width
@@ -575,8 +601,9 @@ impl App {
     }
 
     /// The selected category's page in its scroll area, shared
-    /// by the two-pane layout (beside the nav column) and the
-    /// single-pane layout (the whole width).
+    /// by the two-pane layout (inside the left panel, under
+    /// the shared back header) and the single-pane layout
+    /// (the whole width).
     fn settings_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         // A tab switch (or the blocked page opening or closing)
         // crossfades the page in on the motion system's SWITCH
@@ -605,9 +632,9 @@ impl App {
                 if fade_p < 0.999 {
                     ui.set_opacity(fade_p);
                 }
-                // The scroll area inherits the horizontal layout of
-                // the nav row in two-pane mode; the page itself is a
-                // vertical stack, so force it here.
+                // The page itself is a vertical stack whatever
+                // layout the hosting scroll area inherits, so
+                // force it here.
                 ui.vertical(|ui| {
                     // The 680 cap holds when the window offers
                     // it; below that the column takes what the

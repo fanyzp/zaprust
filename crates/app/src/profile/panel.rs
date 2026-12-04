@@ -795,19 +795,6 @@ impl App {
                             if dock_info_row(
                                 ui,
                                 t,
-                                Some((Icon::Lock, t.text_secondary)),
-                                &crate::i18n::t("profile.encryption"),
-                                Some(&crate::i18n::t("profile.encryption_more")),
-                                None,
-                                t.text_primary,
-                            )
-                            .clicked()
-                            {
-                                intents.open_verify = true;
-                            }
-                            if dock_info_row(
-                                ui,
-                                t,
                                 Some((Icon::Schedule, t.text_secondary)),
                                 &crate::i18n::t("profile.disappearing"),
                                 Some(&ephemeral_value(chat.ephemeral_secs)),
@@ -830,6 +817,19 @@ impl App {
                             .clicked()
                             {
                                 intents.open_chat_lock = true;
+                            }
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Lock, t.text_secondary)),
+                                &crate::i18n::t("profile.encryption"),
+                                Some(&crate::i18n::t("profile.encryption_more")),
+                                None,
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.open_verify = true;
                             }
                             dock_separator(ui, t);
                         }

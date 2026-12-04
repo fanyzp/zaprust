@@ -1,6 +1,5 @@
-//! The backend session loop: connects the library `Bot`, bridges
-//! UI commands from the std channel into library calls, and routes
-//! library events through `super::translate` into `BackendEvent`s.
+//! The backend session loop: connects the library `Bot`, bridges UI commands from
+//! the std channel into library calls, and routes library events through `super::translate` into `BackendEvent`s.
 
 mod dispatch;
 mod dispatch_calls;
@@ -43,23 +42,18 @@ use super::util::{
 };
 
 /// How many session events may wait for the event callbacks.
-/// Delivery is ordered (see the builder call in `run_async`), and a
-/// reconnect after time offline can release thousands of queued
-/// events at once; the capacity is sized so that burst fits in
-/// practice. Ordered delivery stays lossy at overflow by the
-/// library's documented contract (a full mailbox drops the newest
-/// event), so this is headroom, not a guarantee.
+/// Delivery is ordered (see the builder call in `run_async`), and a reconnect after
+/// time offline can release thousands of queued events at once; the capacity is sized
+/// so that burst fits in practice. Ordered delivery stays lossy at overflow by the
+/// library's documented contract (a full mailbox drops the newest event), so this is headroom, not a guarantee.
 const EVENT_QUEUE_CAPACITY: usize = 4096;
 
 /// The failure every fetch of view-once content answers with.
-/// A linked device is not meant to receive view-once content
-/// (the reference libraries surface only an unavailable
-/// placeholder for it), so the backend serves none of it: no
-/// display fetch, no playback fetch, no poster, no download.
-/// The translation already withholds the content's references
-/// and thumbnails; these refusals are the session-side half,
-/// covering the payloads the session itself still holds in its
-/// protocol cache.
+/// A linked device is not meant to receive view-once content (the reference libraries
+/// surface only an unavailable placeholder for it), so the backend serves none of it: no
+/// display fetch, no playback fetch, no poster, no download. The translation already
+/// withholds the content's references and thumbnails; these refusals are the session-side
+/// half, covering the payloads the session itself still holds in its protocol cache.
 pub(super) const VIEW_ONCE_UNAVAILABLE: &str =
     "View-once media is not available on this device. View it on your phone.";
 
@@ -75,11 +69,10 @@ pub(super) const VIEW_ONCE_UNAVAILABLE: &str =
 /// wedging every later command.
 pub(super) const SEND_MEDIA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 
-/// Budget for the graceful shutdown flush. The flush writes the
-/// device snapshot, buffered receipts and message secrets over
-/// the network; on a dead connection it must not hold app exit
-/// hostage, so past the budget the session ends anyway and the
-/// runtime drop aborts the bot.
+/// Budget for the graceful shutdown flush. The flush writes the device snapshot,
+/// buffered receipts and message secrets over the network; on a dead connection it
+/// must not hold app exit hostage, so past the budget the session ends anyway and
+/// the runtime drop aborts the bot.
 const SHUTDOWN_FLUSH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How long an on-demand history request may wait for the
@@ -202,6 +195,8 @@ pub(super) struct SessionCtx<'a> {
     pub(super) identities: std::sync::Arc<std::sync::Mutex<super::translate::IdentityBook>>,
     /// Media-retry addressing for this session's messages.
     pub(super) retry_targets: super::util::RetryTargets,
+    /// The session's media-reupload batcher (coalesces failed fetches' media-retry asks).
+    pub(super) reuploads: std::sync::Arc<super::reupload::ReuploadBatcher>,
     /// Original protocol payloads for this session's messages.
     pub(super) proto_cache: super::util::ProtoCache,
     /// Poll secrets by message ID.
@@ -919,6 +914,11 @@ pub(super) async fn run_async(
 
     let mut run_handle = bot.spawn();
     let client = run_handle.client();
+    // One reupload batcher per session: failed fetches' media-retry asks ride one batch.
+    let reuploads: std::sync::Arc<super::reupload::ReuploadBatcher> =
+        super::reupload::ReuploadBatcher::new(std::sync::Arc::new(
+            super::reupload::ClientReuploadExecutor::new(client.clone()),
+        ));
 
     // Bridge std commands into the async loop.
     let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<BackendCommand>(64);
@@ -1136,6 +1136,7 @@ pub(super) async fn run_async(
             pending_history: pending_history_commands.clone(),
             identities: identities_commands.clone(),
             retry_targets: retry_for_commands.clone(),
+            reuploads: reuploads.clone(),
             proto_cache: proto_cache.clone(),
             poll_secrets: poll_secrets.clone(),
             event_secrets: event_secrets.clone(),

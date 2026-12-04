@@ -893,7 +893,13 @@ fn profile_row(
     trailing: RowTrailing,
 ) -> bool {
     let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_H), egui::Sense::click());
+    // Only the pencil rows act from their body (a body click
+    // opens the editor), so only they sense clicks: the copy
+    // row's button is its own control, and the chevron row
+    // is a readout whose value has no editor behind it yet.
+    let body_sense =
+        if trailing == RowTrailing::Pencil { egui::Sense::click() } else { egui::Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW_H), body_sense);
     let hov = crate::anim::hover_factor(ui, ("my_profile_row", id_label), response.hovered());
     if hov > 0.001 {
         ui.painter().rect_filled(
@@ -970,8 +976,13 @@ fn profile_row(
         }
     }
     // A click anywhere on an editable row opens its editor,
-    // like the pencil; the other rows' bodies are inert.
-    let row_clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+    // like the pencil; the other rows' bodies are inert, and
+    // only the acting body earns the pointing hand (the copy
+    // button sets its own).
+    let row_clicked = match trailing {
+        RowTrailing::Pencil => response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked(),
+        _ => response.clicked(),
+    };
     action || (trailing == RowTrailing::Pencil && row_clicked)
 }
 

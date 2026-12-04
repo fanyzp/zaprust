@@ -20,27 +20,23 @@ pub(super) async fn try_handle_media(
                 .0
                 .get(&(chat_jid.clone(), message_id.clone()))
                 .cloned();
-            // View-once content is never downloaded on
-            // a linked device (see
-            // VIEW_ONCE_UNAVAILABLE): the app refuses
-            // the gesture already, and the backend
-            // refuses as well so no caller can save
-            // media the sender sealed.
+            // View-once content is never downloaded on a linked device (see
+            // VIEW_ONCE_UNAVAILABLE): the app refuses the gesture already, and
+            // the backend refuses as well so no caller can save media the sender sealed.
             let sealed = proto.as_ref().is_some_and(|p| proto_is_view_once(p));
             if sealed {
                 let msg = "View-once media cannot be downloaded.".to_owned();
                 emit_download_failed(&ctx.events, &chat_jid, &message_id, msg);
             }
-            // A document received before this session is
-            // no longer in the protocol cache; its
-            // archived reference still downloads it, the
-            // same fallback the display fetches use.
+            // A document received before this session is no longer in the protocol cache; its
+            // archived reference still downloads it, the same fallback the display fetches use.
             let handled_by_ref = !sealed && proto.is_none() && document_ref.is_some();
             if !sealed && proto.is_none() {
                 if let Some(reference) = document_ref {
                     let client = ctx.client.clone();
                     let events = ctx.events.clone();
                     let targets = ctx.retry_targets.clone();
+                    let reuploads = ctx.reuploads.clone();
                     let dir = ctx.config.data_dir.join("downloads");
                     let stem = crate::downloaded_media_stem(&chat_jid, &message_id);
                     let chat_jid = chat_jid.clone();
@@ -58,6 +54,7 @@ pub(super) async fn try_handle_media(
                                     &client,
                                     &events,
                                     &targets,
+                                    &reuploads,
                                     &chat_jid,
                                     &message_id,
                                     &fields,
@@ -92,6 +89,7 @@ pub(super) async fn try_handle_media(
                         let client = ctx.client.clone();
                         let events = ctx.events.clone();
                         let targets = ctx.retry_targets.clone();
+                        let reuploads = ctx.reuploads.clone();
                         let dir = ctx.config.data_dir.join("downloads");
                         // The stem is the naming contract the
                         // app's deletion paths match downloads
@@ -124,6 +122,7 @@ pub(super) async fn try_handle_media(
                                                 &client,
                                                 &events,
                                                 &targets,
+                                                &reuploads,
                                                 &chat_jid,
                                                 &message_id,
                                                 &fields,
@@ -175,13 +174,11 @@ pub(super) async fn try_handle_media(
             let client = ctx.client.clone();
             let events = ctx.events.clone();
             let targets = ctx.retry_targets.clone();
+            let reuploads = ctx.reuploads.clone();
             tokio::spawn(async move {
-                // View-once content is never served on a
-                // linked device (see
-                // VIEW_ONCE_UNAVAILABLE): the refusal
-                // replaces the fetch and its media-retry
-                // recovery alike, because the retry would
-                // re-request the sealed bytes from the
+                // View-once content is never served on a linked device (see
+                // VIEW_ONCE_UNAVAILABLE): the refusal replaces the fetch and its media-retry
+                // recovery alike, because the retry would re-request the sealed bytes from the
                 // author's device.
                 let sealed = proto.as_ref().is_some_and(|p| proto_is_view_once(p));
                 let fetched = if sealed {
@@ -195,10 +192,8 @@ pub(super) async fn try_handle_media(
                                              download reference."
                             .to_owned()),
                     };
-                    // A failed download gets one media-retry
-                    // recovery: WhatsApp media objects expire
-                    // from the CDN, history photos above all,
-                    // and the author's device can re-upload.
+                    // A failed download gets one media-retry recovery: WhatsApp media objects expire
+                    // from the CDN, history photos above all, and the author's device can re-upload.
                     match fetched {
                         Ok(bytes) => Ok(bytes),
                         Err(message) => {
@@ -213,6 +208,7 @@ pub(super) async fn try_handle_media(
                                     &client,
                                     &events,
                                     &targets,
+                                    &reuploads,
                                     &chat_jid,
                                     &message_id,
                                     &fields,
@@ -250,6 +246,7 @@ pub(super) async fn try_handle_media(
             let client = ctx.client.clone();
             let events = ctx.events.clone();
             let targets = ctx.retry_targets.clone();
+            let reuploads = ctx.reuploads.clone();
             tokio::spawn(async move {
                 // View-once content is never served on a
                 // linked device (see
@@ -284,6 +281,7 @@ pub(super) async fn try_handle_media(
                                     &client,
                                     &events,
                                     &targets,
+                                    &reuploads,
                                     &chat_jid,
                                     &message_id,
                                     &fields,
@@ -336,6 +334,7 @@ pub(super) async fn try_handle_media(
                 let client = ctx.client.clone();
                 let events = ctx.events.clone();
                 let targets = ctx.retry_targets.clone();
+                let reuploads = ctx.reuploads.clone();
                 let dir = ctx.config.data_dir.join("video-cache");
                 // The stem follows the same naming contract
                 // as media downloads (see FetchPhoto's sibling
@@ -371,6 +370,7 @@ pub(super) async fn try_handle_media(
                                     &client,
                                     &events,
                                     &targets,
+                                    &reuploads,
                                     &chat_jid,
                                     &message_id,
                                     &fields,
@@ -467,6 +467,7 @@ pub(super) async fn try_handle_media(
             let client = ctx.client.clone();
             let events = ctx.events.clone();
             let targets = ctx.retry_targets.clone();
+            let reuploads = ctx.reuploads.clone();
             tokio::spawn(async move {
                 // A view-once sticker's bytes are sealed
                 // content: never served on a linked
@@ -502,6 +503,7 @@ pub(super) async fn try_handle_media(
                                 &client,
                                 &events,
                                 &targets,
+                                &reuploads,
                                 &chat_jid,
                                 &message_id,
                                 &fields,

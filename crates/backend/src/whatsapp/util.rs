@@ -1893,39 +1893,6 @@ pub(super) fn media_fields_of(
     })
 }
 
-/// Asks the media author's device to re-upload one message's
-/// media (the protocol's media-retry flow) and returns the
-/// fresh CDN path, or `None` when the recovery is unavailable:
-/// unknown addressing, an unparseable target, or the flow
-/// answering anything but success. This is a recovery attempt
-/// layered under a download that already failed, so every
-/// failure here is silent and the original error stands.
-pub(super) async fn request_media_reupload(
-    client: &whatsapp_rust::Client,
-    chat_jid: &str,
-    message_id: &str,
-    mark: &RetryMark,
-    media_key: &[u8],
-) -> Option<String> {
-    use whatsapp_rust::features::{MediaRetryResult, MediaReuploadRequest};
-    use whatsapp_rust::{MessageId, MessageRef};
-    let key: &[u8; 32] = media_key.try_into().ok()?;
-    let chat: Jid = chat_jid.parse().ok()?;
-    let sender: Option<Jid> = match &mark.sender_jid {
-        Some(jid) => Some(jid.parse().ok()?),
-        None => None,
-    };
-    let id = MessageId::new(message_id).ok()?;
-    let target = MessageRef::new(&chat, id, sender.as_ref(), mark.from_me).ok()?;
-    let request = MediaReuploadRequest { target, media_key: key };
-    match client.media_reupload().request(&request).await {
-        Ok(MediaRetryResult::Success { direct_path }) if !direct_path.is_empty() => {
-            Some(direct_path)
-        }
-        _ => None,
-    }
-}
-
 /// Downloads media into memory from uniform reference fields.
 /// Used for the media-retry flow's second attempt, where the
 /// reference is the archived (or proto-extracted) one with its

@@ -62,6 +62,8 @@
 "channels.create_title" = "Create a channel"
 "channels.name_placeholder" = "Channel name"
 "channels.desc_placeholder" = "Description (optional)"
+"channels.desc_label" = "Description"
+"channels.desc_hint" = "Describe your channel. Include information to help people get to know your channel."
 "channels.create_action" = "Create channel"
 "channels.name_required" = "Give the channel a name first."
 "channels.follow" = "Follow"

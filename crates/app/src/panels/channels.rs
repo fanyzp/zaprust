@@ -9,12 +9,13 @@
 //! the shared chat row; everything the roster cannot say
 //! (role, follower count, verified flag, invite code) comes
 //! from the backend's channel metadata in the live session.
-//! Discovery (find by invite link) and creation live at the
-//! panel's head in every mode, like the reference panel,
-//! whose header always carries the plus: the forms are pure
-//! local state and open without a session; only their
-//! submission rides the backend, so in demo mode a submit
-//! simply goes nowhere.
+//! Discovery (find by invite link) lives at the panel's
+//! head, like the reference panel, whose header always
+//! carries the plus; creation is a dedicated page in the
+//! panel that replaces the list while it is open. The
+//! forms are pure local state and open without a session;
+//! only their submission rides the backend, so in demo
+//! mode a submit simply goes nowhere.
 //!
 //! A channel conversation is one-way for followers: the
 //! composer is replaced by a bar that says so (with the
@@ -22,11 +23,11 @@
 //! while admins and owners keep the normal composer.
 
 use crate::state::{App, Notice, UiConfirm};
-use crate::theme::{rgb, SP_1, SP_2, SP_3};
+use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_4, SP_6};
 use backend::BackendCommand;
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;
-use eframe::egui::{self, Align2, Margin, RichText, Vec2};
+use eframe::egui::{self, Align2, Margin, Pos2, RichText, Sense, Stroke, Vec2};
 
 /// The follower count in words: the locale's singular form
 /// for exactly one, the counted form otherwise, with the
@@ -37,6 +38,50 @@ pub(crate) fn followers_text(count: u64) -> String {
     } else {
         crate::i18n::tf("channels.followers", "count", &core::filter::format_count(count))
     }
+}
+
+/// The emoji popup behind a create field's emoji button:
+/// the picker's own emoji table in a scrollable grid,
+/// grouped as the picker groups it. Returns the picked
+/// emoji; the popup closes on the pick.
+fn channel_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
+    let mut picked: Option<String> = None;
+    egui::Popup::menu(anchor)
+        .frame(crate::theme::popup_frame(t))
+        .width(272.0)
+        .show(|ui| {
+            egui::ScrollArea::vertical()
+                .max_height(264.0)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for group in crate::rich_ui::emoji::GROUPS {
+                        ui.label(
+                            RichText::new(crate::i18n::t(group.label_key))
+                                .size(10.0)
+                                .strong()
+                                .color(rgb(t.text_secondary)),
+                        );
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::splat(2.0);
+                            for (emoji, _) in group.emoji {
+                                let cell = ui.add(
+                                    egui::Button::new(RichText::new(*emoji).size(19.0))
+                                        .frame(false)
+                                        .min_size(Vec2::splat(33.0)),
+                                );
+                                if cell.clicked() {
+                                    picked = Some((*emoji).to_owned());
+                                }
+                            }
+                        });
+                        ui.add_space(SP_2);
+                    }
+                });
+            if picked.is_some() {
+                ui.close();
+            }
+        });
+    picked
 }
 
 impl App {
@@ -69,9 +114,10 @@ impl App {
     }
 
     /// The Channels left panel: header with the panel's
-    /// actions, the find and create forms, the found
-    /// channel's preview card, the panel notice, and the
-    /// channel rows.
+    /// actions, the find form, the found channel's preview
+    /// card, the panel notice, and the channel rows. While
+    /// the create page is open it replaces the list
+    /// wholesale (see [`App::draw_channel_create_page`]).
     pub(crate) fn draw_channels_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         // First show in live mode asks for the subscribed
@@ -85,6 +131,13 @@ impl App {
                 }
             }
         }
+        // The create flow is a dedicated page in the panel,
+        // the native construction: while it is open it
+        // replaces the list instead of expanding inside it.
+        if self.panels.channel_create_open {
+            self.draw_channel_create_page(root);
+            return;
+        }
         let live = self.session.live_mode;
         let panel = self
             .list_panel(root)
@@ -96,9 +149,9 @@ impl App {
             .show(root, |ui| {
                 // Header: the shared panel treatment, the destination's title
                 // at semibold 22 and the outline plus circle that opens the
-                // create form, with the find-by-link action beside it, the
+                // create page, with the find-by-link action beside it, the
                 // reference panel's construction. The actions render in every
-                // mode: the forms they open are local state, and only a
+                // mode: the surfaces they open are local state, and only a
                 // submission needs the live backend. Navigation between
                 // destinations is the rail's job, so no back
                 // chevron rides here.
@@ -132,10 +185,6 @@ impl App {
                 if self.panels.channel_find_open {
                     ui.add_space(SP_2);
                     self.draw_channel_find_form(ui, t);
-                }
-                if self.panels.channel_create_open {
-                    ui.add_space(SP_2);
-                    self.draw_channel_create_form(ui, t);
                 }
                 if let Some(notice) = self.panels.channel_panel_notice.clone() {
                     ui.add_space(SP_2);
@@ -348,67 +397,114 @@ impl App {
         }
     }
 
-    /// The create form: name, optional description, the
-    /// inline error the backend's failure event fills, and
-    /// the create action. A name is required; the form says
-    /// so itself instead of sending a command that must
-    /// fail.
-    fn draw_channel_create_form(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        ui.label(
-            RichText::new(crate::i18n::t("channels.create_title"))
-                .size(12.0)
-                .color(rgb(t.text_secondary)),
-        );
-        ui.add_space(SP_1);
-        let w = ui.available_width();
-        crate::widgets::text_field(
-            ui,
-            t,
-            &mut self.panels.channel_create_name,
-            &crate::i18n::t("channels.name_placeholder"),
-            w,
-        );
-        ui.add_space(SP_1);
-        let w = ui.available_width();
-        crate::widgets::text_field(
-            ui,
-            t,
-            &mut self.panels.channel_create_desc,
-            &crate::i18n::t("channels.desc_placeholder"),
-            w,
-        );
-        if let Some(error) = self.panels.channel_create_error.clone() {
-            ui.add_space(SP_1);
-            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-            if self.panels.channel_create_error_reportable {
-                self.draw_error_actions(ui, &error, None, "channels: create channel");
-            }
-        }
-        ui.add_space(SP_2);
+    /// The create channel page: a dedicated page in the
+    /// left panel, the native construction. The header is a
+    /// back chevron and the page title; the photo picker is
+    /// a large centred disc carrying the camera glyph; the
+    /// name is a borderless field over a full-width
+    /// underline, the accent while it has focus, with the
+    /// emoji button at its right end; the description is a
+    /// boxed multiline field with its label inside the box;
+    /// and the create action is pinned to the panel's
+    /// bottom, live once a name is present. Submission is
+    /// unchanged from the panel form this replaces: the same
+    /// backend command, the same required-name rule, and the
+    /// backend's failure answered in place (with the report
+    /// actions when it is reportable).
+    ///
+    /// The photo disc is the page's structure only: the
+    /// create command carries no photo, so there is nothing
+    /// to pick into yet.
+    fn draw_channel_create_page(&mut self, root: &mut egui::Ui) {
+        let t = self.tokens();
+        let nav_inset = self.nav_scroll_inset();
+        let mut back = false;
         let mut create = false;
-        ui.horizontal(|ui| {
-            if crate::widgets::button(
-                ui,
-                t,
-                &crate::i18n::t("common.cancel"),
-                crate::widgets::Btn::Secondary,
+        let panel = self
+            .list_panel(root)
+            .frame(
+                egui::Frame::new()
+                    .fill(rgb(t.bg_panel))
+                    .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
-            .clicked()
-            {
-                self.panels.channel_create_open = false;
-                self.panels.channel_create_error = None;
-            }
-            if crate::widgets::button(
-                ui,
-                t,
-                &crate::i18n::t("channels.create_action"),
-                crate::widgets::Btn::Primary,
-            )
-            .clicked()
-            {
-                create = true;
-            }
-        });
+            .show(root, |ui| {
+                let avail = ui.available_rect_before_wrap();
+                ui.horizontal(|ui| {
+                    if crate::widgets::icon_button(
+                        ui,
+                        t,
+                        crate::icons::Icon::ArrowBack,
+                        32.0,
+                        &crate::i18n::t("channels.create"),
+                        None,
+                    )
+                    .clicked()
+                    {
+                        back = true;
+                    }
+                    crate::widgets::panel_title(ui, t, &crate::i18n::t("channels.create"));
+                });
+                ui.add_space(SP_6);
+                ui.vertical_centered(|ui| {
+                    let d = 120.0;
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::hover());
+                    resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    ui.painter().circle_filled(rect.center(), d * 0.5, rgb(t.bg_panel_alt));
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::PhotoCamera,
+                        rect.center(),
+                        44.0,
+                        rgb(t.text_secondary),
+                        rgb(t.bg_panel_alt),
+                    );
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::Plus,
+                        rect.center() + Vec2::new(16.0, -16.0),
+                        16.0,
+                        rgb(t.text_secondary),
+                        rgb(t.bg_panel_alt),
+                    );
+                });
+                ui.add_space(SP_6);
+                self.draw_channel_create_name_field(ui, t);
+                ui.add_space(SP_4);
+                self.draw_channel_create_desc_field(ui, t);
+                if let Some(error) = self.panels.channel_create_error.clone() {
+                    ui.add_space(SP_3);
+                    ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+                    if self.panels.channel_create_error_reportable {
+                        self.draw_error_actions(ui, &error, None, "channels: create channel");
+                    }
+                }
+                // The create action is pinned to the panel's
+                // foot: space down to the bottom strip (the
+                // shared button is 40 tall) and centre the
+                // action in what remains.
+                let bottom_pad = 12.0 + nav_inset;
+                let gap = (avail.bottom() - bottom_pad - 40.0 - ui.cursor().top()).max(0.0);
+                ui.add_space(gap);
+                ui.vertical_centered(|ui| {
+                    let ready = !self.panels.channel_create_name.trim().is_empty();
+                    if crate::widgets::button_enabled(
+                        ui,
+                        t,
+                        &crate::i18n::t("channels.create_action"),
+                        crate::widgets::Btn::Primary,
+                        ready,
+                    )
+                    .clicked()
+                    {
+                        create = true;
+                    }
+                });
+            });
+        crate::widgets::soft_right_edge(root, panel.response.rect, t);
+        if back {
+            self.panels.channel_create_open = false;
+            self.panels.channel_create_error = None;
+        }
         if create {
             let name = self.panels.channel_create_name.trim().to_owned();
             if name.is_empty() {
@@ -422,6 +518,93 @@ impl App {
                     description: self.panels.channel_create_desc.trim().to_owned(),
                 });
             }
+        }
+    }
+
+    /// The create page's name field: a borderless editor
+    /// over a full-width underline (the border tone at rest,
+    /// the accent while the field has focus) with the emoji
+    /// button at its right end, the native construction. A
+    /// pick from the emoji popup appends to the name.
+    fn draw_channel_create_name_field(&mut self, ui: &mut egui::Ui, t: Tokens) {
+        let mut picked: Option<String> = None;
+        let row = ui.horizontal(|ui| {
+            let field_w = (ui.available_width() - 40.0).max(80.0);
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut self.panels.channel_create_name)
+                    .frame(egui::Frame::NONE)
+                    .hint_text(crate::i18n::t("channels.name_placeholder"))
+                    .desired_width(field_w)
+                    .font(egui::FontId::proportional(16.0))
+                    .margin(Margin::symmetric(0, 6)),
+            );
+            let smile = crate::widgets::icon_button(
+                ui,
+                t,
+                crate::icons::Icon::Smile,
+                28.0,
+                &crate::i18n::t("emoji.tab"),
+                None,
+            );
+            picked = channel_emoji_pick(t, &smile);
+            resp.has_focus()
+        });
+        let rect = row.response.rect;
+        let color = if row.inner { rgb(t.accent) } else { rgb(t.border) };
+        ui.painter().line_segment(
+            [
+                Pos2::new(rect.left(), rect.bottom() - 1.0),
+                Pos2::new(rect.right(), rect.bottom() - 1.0),
+            ],
+            Stroke::new(1.5, color),
+        );
+        if let Some(emoji) = picked {
+            self.panels.channel_create_name.push_str(&emoji);
+        }
+    }
+
+    /// The create page's description field: a filled box
+    /// with its label inside at the top left and the emoji
+    /// button at the top right, over a borderless multiline
+    /// editor, the native construction. A pick from the
+    /// emoji popup appends to the description.
+    fn draw_channel_create_desc_field(&mut self, ui: &mut egui::Ui, t: Tokens) {
+        let mut picked: Option<String> = None;
+        egui::Frame::new()
+            .fill(crate::widgets::field_fill(t))
+            .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS_SMALL))
+            .inner_margin(Margin::symmetric(12, 10))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(crate::i18n::t("channels.desc_label"))
+                            .size(12.0)
+                            .color(rgb(t.text_secondary)),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let smile = crate::widgets::icon_button(
+                            ui,
+                            t,
+                            crate::icons::Icon::Smile,
+                            24.0,
+                            &crate::i18n::t("emoji.tab"),
+                            None,
+                        );
+                        picked = channel_emoji_pick(t, &smile);
+                    });
+                });
+                ui.add_space(SP_1);
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.panels.channel_create_desc)
+                        .frame(egui::Frame::NONE)
+                        .hint_text(crate::i18n::t("channels.desc_hint"))
+                        .desired_width(ui.available_width())
+                        .desired_rows(4)
+                        .font(egui::FontId::proportional(14.0)),
+                );
+            });
+        if let Some(emoji) = picked {
+            self.panels.channel_create_desc.push_str(&emoji);
         }
     }
 

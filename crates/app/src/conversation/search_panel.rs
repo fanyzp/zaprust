@@ -589,45 +589,11 @@ impl App {
                         });
                     });
                     ui.add_space(SP_1);
-                    egui::Grid::new("chat_search_calendar_grid")
-                        .num_columns(7)
-                        .spacing([2.0, 2.0])
-                        .show(ui, |ui| {
-                            for n in 0..7 {
-                                let letter = crate::i18n::t(&format!("time.weekday_{n}"))
-                                    .chars()
-                                    .next()
-                                    .unwrap_or(' ')
-                                    .to_string();
-                                let (cell, _) =
-                                    ui.allocate_exact_size(Vec2::new(34.0, 22.0), Sense::hover());
-                                ui.painter().text(
-                                    cell.center(),
-                                    Align2::CENTER_CENTER,
-                                    letter,
-                                    FontId::proportional(11.0),
-                                    rgb(t.text_faint),
-                                );
-                            }
-                            ui.end_row();
-                            let cells = lead + dim as usize;
-                            for slot in 0..cells.div_ceil(7) * 7 {
-                                if slot >= lead && slot - lead < dim as usize {
-                                    let day = (slot - lead + 1) as u32;
-                                    let ordinal = month_start + i64::from(day - 1);
-                                    let enabled =
-                                        oldest.is_some_and(|o| ordinal >= o) && ordinal <= today;
-                                    if calendar_day(ui, t, day, ordinal, today, enabled) {
-                                        action = CalAction::Pick(ordinal);
-                                    }
-                                } else {
-                                    ui.allocate_exact_size(Vec2::new(34.0, 30.0), Sense::hover());
-                                }
-                                if slot % 7 == 6 {
-                                    ui.end_row();
-                                }
-                            }
-                        });
+                    if let Some(ordinal) =
+                        self.draw_search_calendar_grid(ui, t, month_start, lead, dim, oldest, today)
+                    {
+                        action = CalAction::Pick(ordinal);
+                    }
                 });
             });
         if ui
@@ -652,6 +618,63 @@ impl App {
             CalAction::NextMonth => self.shift_search_month(1),
             CalAction::Pick(ordinal) => self.jump_to_day(ordinal),
         }
+    }
+
+    /// The calendar's day grid: the weekday letters over
+    /// the day cells of the displayed month, split from
+    /// the picker shell so each half stays inside the
+    /// module fence's function limit. Returns the picked
+    /// day's ordinal, if a day was clicked.
+    fn draw_search_calendar_grid(
+        &self,
+        ui: &mut egui::Ui,
+        t: Tokens,
+        month_start: i64,
+        lead: usize,
+        dim: u32,
+        oldest: Option<i64>,
+        today: i64,
+    ) -> Option<i64> {
+        let mut picked = None;
+        egui::Grid::new("chat_search_calendar_grid")
+            .num_columns(7)
+            .spacing([2.0, 2.0])
+            .show(ui, |ui| {
+                for n in 0..7 {
+                    let letter = crate::i18n::t(&format!("time.weekday_{n}"))
+                        .chars()
+                        .next()
+                        .unwrap_or(' ')
+                        .to_string();
+                    let (cell, _) =
+                        ui.allocate_exact_size(Vec2::new(34.0, 22.0), Sense::hover());
+                    ui.painter().text(
+                        cell.center(),
+                        Align2::CENTER_CENTER,
+                        letter,
+                        FontId::proportional(11.0),
+                        rgb(t.text_faint),
+                    );
+                }
+                ui.end_row();
+                let cells = lead + dim as usize;
+                for slot in 0..cells.div_ceil(7) * 7 {
+                    if slot >= lead && slot - lead < dim as usize {
+                        let day = (slot - lead + 1) as u32;
+                        let ordinal = month_start + i64::from(day - 1);
+                        let enabled = oldest.is_some_and(|o| ordinal >= o) && ordinal <= today;
+                        if calendar_day(ui, t, day, ordinal, today, enabled) {
+                            picked = Some(ordinal);
+                        }
+                    } else {
+                        ui.allocate_exact_size(Vec2::new(34.0, 30.0), Sense::hover());
+                    }
+                    if slot % 7 == 6 {
+                        ui.end_row();
+                    }
+                }
+            });
+        picked
     }
 
     /// Moves the calendar's displayed month by `delta`.

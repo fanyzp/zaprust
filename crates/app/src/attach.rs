@@ -1568,4 +1568,30 @@ mod tests {
         let crop = clamped_crop([0.5, 0.5, 0.51, 0.9]);
         assert!(crop[2] - crop[0] >= 0.05 - 1e-6, "{crop:?}");
     }
+
+    /// The location draft the attach menu opens is empty, and
+    /// an empty draft is refused by the send: the draft comes
+    /// back for correction and the refusal is explained, so no
+    /// coordinate pair the user never typed can leave. The
+    /// regression test for the dialog that used to open
+    /// prefilled with a hardcoded city.
+    #[test]
+    fn an_empty_location_draft_is_refused_not_sent() {
+        let ctx = eframe::egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.conversation.composer.location_draft = Some(crate::state::LocationDraft {
+            name: String::new(),
+            latitude: String::new(),
+            longitude: String::new(),
+        });
+        app.send_location_draft();
+        assert!(
+            app.conversation.composer.location_draft.is_some(),
+            "the draft is restored for correction"
+        );
+        assert!(app.shell.notice.is_some(), "the refusal is explained");
+    }
 }

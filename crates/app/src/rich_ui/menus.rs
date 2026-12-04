@@ -1069,11 +1069,18 @@ impl App {
                             )
                             .clicked()
                         {
+                            // The draft opens empty: the
+                            // fields carry grey example hints,
+                            // and a send with real numbers the
+                            // user typed is the only way the
+                            // dialog dispatches. A prefilled
+                            // coordinate pair would send a place
+                            // the user never chose.
                             self.conversation.composer.location_draft =
                                 Some(crate::state::LocationDraft {
                                     name: String::new(),
-                                    latitude: "-6.200000".to_owned(),
-                                    longitude: "106.816666".to_owned(),
+                                    latitude: String::new(),
+                                    longitude: String::new(),
                                 });
                             close = true;
                         }

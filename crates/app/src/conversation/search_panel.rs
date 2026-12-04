@@ -51,6 +51,16 @@ impl App {
     /// on its latch while the profile dock is not taking
     /// over), the profile dock otherwise.
     pub(crate) fn draw_dock_content(&mut self, ui: &mut egui::Ui, exiting: bool) {
+        if self.panels.profile_open && self.conversation.chat_search.open {
+            // Chat Info was asked for while the search holds
+            // the slot (the header avatar and menu set
+            // profile_open directly): the search yields, the
+            // same handover open_chat_search performs in the
+            // other direction, so the info dock shows now
+            // instead of only after the search is closed by
+            // hand (and the conversation restored instead).
+            self.close_chat_search();
+        }
         let cs = &self.conversation.chat_search;
         if cs.open || (cs.in_dock && !self.panels.profile_open) {
             self.draw_chat_search_dock(ui, exiting);

@@ -91,6 +91,8 @@ WANTED = [
     ("ChevronUp", ["expand_less", "keyboard_arrow_up"]),
     ("CalendarMonth", ["calendar_month"]),
     ("Reply", ["reply"]),
+    ("OpenInNew", ["open_in_new"]),
+    ("ListBulleted", ["format_list_bulleted"]),
     ("Copy", ["content_copy"]),
     ("Edit", ["edit"]),
     ("Delete", ["delete"]),

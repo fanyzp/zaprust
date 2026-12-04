@@ -72,6 +72,50 @@ pub fn menu_item_danger(
     menu_item_row(ui, t, Some((icon, t.danger)), label, None, true)
 }
 
+/// A popup row with a title and a description line under
+/// it (a list message's pickable rows in the selection
+/// sheet): no icon gutter, the sheet's rows name options,
+/// not actions. Without a description the row keeps the
+/// single-line height. The wash is the menu rows' own, so
+/// the sheet's rows hover and press like every other popup
+/// row.
+pub fn menu_item_stacked(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    title: &str,
+    description: &str,
+) -> egui::Response {
+    let width = ui.available_width().max(120.0);
+    let height = if description.is_empty() { 38.0 } else { 54.0 };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), menu_sense(ui));
+    menu_wash(ui, t, rect, &resp, title);
+    if description.is_empty() {
+        ui.painter().text(
+            egui::pos2(rect.left() + 16.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            title,
+            crate::theme::medium(13.0),
+            rgb(t.text_primary),
+        );
+    } else {
+        ui.painter().text(
+            egui::pos2(rect.left() + 16.0, rect.top() + 15.0),
+            egui::Align2::LEFT_CENTER,
+            title,
+            crate::theme::medium(13.0),
+            rgb(t.text_primary),
+        );
+        ui.painter().text(
+            egui::pos2(rect.left() + 16.0, rect.top() + 36.0),
+            egui::Align2::LEFT_CENTER,
+            description,
+            FontId::proportional(12.0),
+            rgb(t.text_faint),
+        );
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 fn menu_item_row(
     ui: &mut egui::Ui,
     t: Tokens,

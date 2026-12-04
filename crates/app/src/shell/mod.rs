@@ -81,11 +81,11 @@ impl eframe::App for App {
         self.shell.single_pane = mode != LayoutMode::TwoPane;
         self.shell.portrait = mode == LayoutMode::Portrait;
         // The render scale: the user's font-size preference
-        // composed with the mode's automatic density factor
-        // (the small modes step down a touch; see state.rs),
-        // applied as egui's zoom factor so it composes OVER
-        // the platform's native pixels-per-point instead of
-        // replacing it (setting the absolute
+        // composed with the mode's density factor (1.0 in
+        // every mode, so text size never depends on the mode;
+        // see state.rs), applied as egui's zoom factor so it
+        // composes OVER the platform's native pixels-per-point
+        // instead of replacing it (setting the absolute
         // pixels-per-point discarded the display's own scaling,
         // so a fractionally scaled desktop rendered at 1.0 and
         // everything read too small).

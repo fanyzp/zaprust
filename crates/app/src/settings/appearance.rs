@@ -70,9 +70,9 @@ impl App {
             );
             if let Some(i) = clicked {
                 // Applies from the next frame (the shell
-                // composes the preference with the layout
-                // mode's density factor) and persists like
-                // every other Appearance choice.
+                // applies the preference as the render zoom)
+                // and persists like every other Appearance
+                // choice.
                 self.settings.zoom_percent = percents[i];
                 self.persist_settings();
             }

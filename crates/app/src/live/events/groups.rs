@@ -94,6 +94,7 @@ pub(super) fn try_apply(
             apply_community_linked_participants(app, &community_jid, members);
         }
         BackendEvent::ChannelsListed { channels } => {
+            app.panels.channel_find_loading = false;
             if let Some(session) = &mut app.session.live {
                 for channel in channels {
                     session.channel_meta.insert(channel.jid.clone(), channel);

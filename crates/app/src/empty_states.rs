@@ -5,8 +5,9 @@
 //! The native Windows client gives every rail destination its
 //! own right-side empty state instead of one generic placeholder:
 //! Chats carries a row of shortcut circles, Calls three large
-//! tiles, Status and Channels a pictogram with two shortcut
-//! circles, and Communities a pictogram with no actions at all.
+//! tiles, Status a pictogram with two shortcut circles, and
+//! Channels and Communities a pictogram with no actions at
+//! all.
 //! The Chats circles are Send document, Add contact and Invite
 //! friends; the native fourth circle (Ask Meta AI) is skipped
 //! by the owner's ruling. Invite friends copies the account's
@@ -58,8 +59,6 @@ enum EmptyAction {
     TextStatus,
     /// Open the system picker for a photo or video status.
     MediaStatus,
-    /// Open the Channels panel's find-by-link form.
-    ExploreChannels,
 }
 
 /// The bare pictogram a destination's empty state carries,
@@ -539,26 +538,12 @@ impl App {
                             action = Some(EmptyAction::MediaStatus);
                         }
                     }
-                    Screen::Channels => {
-                        // One circle only: native's Find
-                        // channels state carries Explore
-                        // alone, centred. Creation lives in
-                        // the Channels panel header, not here.
-                        if shortcut_circle(
-                            ui,
-                            t,
-                            "channels_explore",
-                            crate::icons::Icon::GridView,
-                            &crate::i18n::t("empty.channels_explore"),
-                            cx,
-                            y,
-                        ) {
-                            action = Some(EmptyAction::ExploreChannels);
-                        }
-                    }
-                    Screen::Communities => {
-                        // No actions: the native Communities empty
-                        // state carries none.
+                    Screen::Channels | Screen::Communities => {
+                        // No actions: the native Channels and
+                        // Communities empty states carry none
+                        // (channel discovery lives in the
+                        // Channels panel's own block and its
+                        // Find page, not on this pane).
                     }
                     _ => {
                         // Chats (and the filtered chat-list modes):
@@ -652,10 +637,6 @@ impl App {
             }
             Some(EmptyAction::MediaStatus) => {
                 self.pick_status_media();
-            }
-            Some(EmptyAction::ExploreChannels) => {
-                self.panels.channel_find_open = true;
-                self.panels.channel_create_open = false;
             }
             None => {}
         }

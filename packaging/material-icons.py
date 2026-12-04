@@ -109,6 +109,7 @@ WANTED = [
     ("Image", ["image"]),
     ("PhotoCamera", ["photo_camera"]),
     ("GridView", ["grid_view"]),
+    ("FilterList", ["filter_list"]),
     ("Dialpad", ["dialpad"]),
     ("VideoCall", ["video_call"]),
     ("Mail", ["mail"]),

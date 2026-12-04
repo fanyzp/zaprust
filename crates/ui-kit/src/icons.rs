@@ -111,6 +111,7 @@ pub enum Icon {
     GroupAdd,
     Eye,
     GridView,
+    FilterList,
     Dialpad,
     VideoCall,
     Mail,
@@ -245,6 +246,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::GroupAdd => '\u{e7f0}',            // group_add
         Icon::Eye => '\u{e8f4}',                 // visibility
         Icon::GridView => '\u{e9b0}',            // grid_view
+        Icon::FilterList => '\u{e152}',          // filter_list
         Icon::Dialpad => '\u{e0bc}',             // dialpad
         Icon::VideoCall => '\u{e070}',           // video_call
         Icon::Mail => '\u{e159}',                // mail

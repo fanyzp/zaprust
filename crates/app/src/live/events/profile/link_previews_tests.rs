@@ -1,12 +1,24 @@
 use super::super::chat_state_routing_tests::{drain_all, live_app};
 use super::super::*;
 
+/// Points the backend's data dir at a throwaway home for
+/// the duration of a test: the adoption path persists the
+/// settings document, and that write must never land in
+/// the developer's real profile (the shell fixtures'
+/// hermetic-home pattern).
+fn hermetic_data_home() {
+    let temp_home = std::env::temp_dir().join("whatsheaven-link-previews-test-home");
+    let _ = std::fs::create_dir_all(&temp_home);
+    backend::set_data_dir_override(Some(temp_home));
+}
+
 /// The link-previews preference round-trips through the
 /// settings document: the Privacy page toggle's value is
 /// what persist_settings writes, and the load path brings
 /// it back, in both directions.
 #[test]
 fn link_previews_setting_round_trips_through_the_settings_document() {
+    hermetic_data_home();
     let (mut app, _tx, _ctx, _cmd_rx) = live_app();
     for enabled in [false, true] {
         app.settings.link_previews = enabled;
@@ -30,6 +42,7 @@ fn link_previews_setting_round_trips_through_the_settings_document() {
 /// the adopted value, so the per-frame handover stays quiet.
 #[test]
 fn server_link_previews_change_is_adopted() {
+    hermetic_data_home();
     let (mut app, tx, ctx, cmd_rx) = live_app();
     app.settings.link_previews = true;
     app.settings.link_previews_synced = Some(true);

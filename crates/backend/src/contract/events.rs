@@ -1630,6 +1630,21 @@ pub enum BackendEvent {
         /// latches the chat's history state and never asks again for this chat's older pages.
         end_of_history: bool,
     },
+    /// A history transfer for this chat reported that older
+    /// messages remain on the phone beyond what the transfer
+    /// carried (the conversation's end-of-history marker says
+    /// the primary still holds more): the app shows the
+    /// native "use your phone to see older messages" pill at
+    /// the top of the conversation until a fetched page
+    /// reports the history exhausted. Emitted alongside the
+    /// history sync that carried the marker; the app latches
+    /// it, so repeats are harmless.
+    HistoryBoundary {
+        /// Chat JID the transfer belongs to.
+        chat_jid: String,
+        /// Older messages remain on the phone.
+        more_on_phone: bool,
+    },
     /// An older-history request ended without an answer: the
     /// send itself failed, or the phone never answered within
     /// the backend's watchdog window. The chat returns to idle

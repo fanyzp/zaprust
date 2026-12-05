@@ -313,12 +313,15 @@ impl App {
                     return;
                 };
                 let sender_jid = live.sender_jid.clone();
-                // The maps live on the session, not on the
-                // live connection: `set_live_flag` and the
-                // send below both read them from here.
+                // The maps live in two places: the protocol
+                // identity on the session, the chat JID on
+                // the live connection (`set_live_flag` reads
+                // the store write's JID from there).
                 if self.session.live.is_some() {
                     self.session.protocol_ids.insert(msg_id, live.id.clone());
-                    self.session.jids.entry(chat_id).or_insert_with(|| live.chat_jid.clone());
+                    if let Some(live_session) = &mut self.session.live {
+                        live_session.jids.entry(chat_id).or_insert_with(|| live.chat_jid.clone());
+                    }
                 }
                 (crate::live::to_message_with_flags(&live, flags), sender_jid)
             }

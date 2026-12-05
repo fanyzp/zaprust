@@ -33,11 +33,14 @@ pub(super) fn try_apply(
             // also gives its body back to that chat's
             // composer draft, the one place the text still
             // exists once the composer has cleared it, but
-            // only into an empty draft. The notice wording
+            // only into an empty draft. A failed COMMENT echo
+            // is the exception: no plain draft comes back
+            // (its target is not restored with it); its
+            // Resend is the comment retry. The notice wording
             // is the app's own, built from the structured
             // kind (see `send_failure_message`); the backend sent no text with this event.
             if let Some(failed) = app.fail_chat_sending_echo(&chat_jid, &message_id) {
-                if matches!(failed.kind, MessageKind::Text) {
+                if matches!(failed.kind, MessageKind::Text) && failed.comment_parent.is_none() {
                     app.restore_failed_text_draft(jid_id(&chat_jid), &failed.body);
                 }
             }

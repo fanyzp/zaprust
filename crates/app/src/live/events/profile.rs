@@ -316,6 +316,20 @@ pub(super) fn try_apply(
             // subtitle.
             app.session.contact_about.insert(chat_jid, about);
         }
+        BackendEvent::ContactsAbout { abouts } => {
+            // The pickers' bulk About answer joins the same
+            // session cache the profile panel reads, so a
+            // contact answered here is never re-asked there.
+            for (jid, about) in abouts {
+                app.session.contact_about.insert(jid, about);
+            }
+        }
+        BackendEvent::ContactsAboutFailed { .. } => {
+            // Nothing is known about the requested contacts;
+            // their fetch-once marks stand, so the pickers do
+            // not re-ask on every frame (the session cache's
+            // ask-once doctrine, the single fetch's shape).
+        }
         BackendEvent::ContactInfo { chat_jid, info } => {
             identity::apply_contact_info(app, chat_jid, info);
         }

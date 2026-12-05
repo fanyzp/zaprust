@@ -514,6 +514,38 @@ pub(super) async fn fetch_contact_info(
     }))
 }
 
+/// Fetches many contacts' About texts in one user-info round
+/// trip (the bulk form of [`fetch_contact_info`]'s query), for
+/// the contact pickers' second row line. Returns the
+/// (address, About) pairs that hold a non-empty About, spelled
+/// with the address the answer names; an address the server
+/// holds no entry for, or whose About is empty, is simply
+/// absent. An `Err` is the lookup itself failing, in user
+/// words. Addresses that do not parse are skipped, never
+/// fatal: the picker built them from its own roster, so a bad
+/// one is a defect to survive, not a fetch to lose.
+pub(super) async fn fetch_contacts_about(
+    client: &Client,
+    jid_strs: &[String],
+) -> Result<Vec<(String, String)>, String> {
+    let jids: Vec<Jid> = jid_strs.iter().filter_map(|s| s.parse::<Jid>().ok()).collect();
+    if jids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let infos = client.contacts().get_user_info(&jids).await.map_err(|e| {
+        format!("The contact info did not reach the server: {}", super::util::error_words(&e))
+    })?;
+    Ok(infos
+        .into_values()
+        .filter_map(|info| {
+            info.status
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .map(|about| (info.jid.to_string(), about))
+        })
+        .collect())
+}
+
 /// The outcome of one [`lookup_username`] call, in the
 /// shapes the protocol boundary keeps distinct: a resolved
 /// person, a definitive no-such-username answer, an account
@@ -759,6 +791,12 @@ pub(super) async fn try_handle_profile(
         BackendCommand::FetchContactAbout { chat_jid } => {
             let about = super::profile::fetch_contact_about(&ctx.client, &chat_jid).await;
             ctx.events.emit(BackendEvent::ContactAbout { chat_jid, about });
+        }
+        BackendCommand::FetchContactsAbout { jids } => {
+            match super::profile::fetch_contacts_about(&ctx.client, &jids).await {
+                Ok(abouts) => ctx.events.emit(BackendEvent::ContactsAbout { abouts }),
+                Err(message) => ctx.events.emit(BackendEvent::ContactsAboutFailed { message }),
+            }
         }
         _ => return Err(cmd),
     }

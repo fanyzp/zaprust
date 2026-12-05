@@ -3140,6 +3140,7 @@ mod logout_tests {
             username: String::new(),
             chat_id: Some(1),
             jid: CHAT_JID.to_owned(),
+        about: String::new(),
         });
         app.panels.groups.create_name = "Draft group".to_owned();
         app.panels.groups.create_search = "sen".to_owned();

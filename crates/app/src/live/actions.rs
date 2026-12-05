@@ -1163,12 +1163,25 @@ impl crate::state::App {
                 }
                 None => String::new(),
             };
+            // The About line rides the session's About
+            // cache, resolved like the saved name above:
+            // the chat's own address first, then its
+            // canonical saved-contact form.
+            let about = jid
+                .and_then(|j| self.session.contact_about.get(j))
+                .or_else(|| {
+                    jid.and_then(|j| session.and_then(|s| s.saved_contact_forms.get(j)))
+                        .and_then(|canonical| self.session.contact_about.get(canonical))
+                })
+                .cloned()
+                .unwrap_or_default();
             out.push(crate::state::NewChatContact {
                 name,
                 phone,
                 username: String::new(),
                 chat_id: Some(chat.id),
                 jid: jid.map(str::to_owned).unwrap_or_default(),
+                about,
             });
         }
         if let Some(s) = session {
@@ -1189,6 +1202,7 @@ impl crate::state::App {
                     username: String::new(),
                     chat_id: None,
                     jid: jid.clone(),
+                    about: self.session.contact_about.get(jid).cloned().unwrap_or_default(),
                 });
             }
         }
@@ -1196,6 +1210,42 @@ impl crate::state::App {
             a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.phone.cmp(&b.phone))
         });
         out
+    }
+
+    /// Asks the backend (once per contact per session) for
+    /// the picker contacts' About texts, in one bulk fetch:
+    /// the native picker rows carry the person's About as
+    /// their second line, and the data exists only behind
+    /// the user-info query. The marks ride the same
+    /// fetch-once set the profile panel's About asks use, so
+    /// a contact the dock already answered is never
+    /// re-asked; a dispatch that never left releases its
+    /// marks, like the dock's own dispatch does. Called from
+    /// the pickers' draw, the verified-badge precedent.
+    pub(crate) fn ensure_picker_abouts(&mut self) {
+        if !self.session.live_mode {
+            return;
+        }
+        let mut missing: Vec<String> = Vec::new();
+        for contact in self.new_chat_contacts() {
+            if contact.jid.is_empty() || !contact.about.is_empty() {
+                continue;
+            }
+            if self.session.contact_about_requested.insert(contact.jid.clone()) {
+                missing.push(contact.jid);
+            }
+        }
+        if missing.is_empty() {
+            return;
+        }
+        let sent = self.send_backend_outcome(backend::BackendCommand::FetchContactsAbout {
+            jids: missing.clone(),
+        });
+        if !sent {
+            for jid in &missing {
+                self.session.contact_about_requested.remove(jid);
+            }
+        }
     }
 
     /// Opens the chat for one picker contact row: an
@@ -2124,6 +2174,7 @@ mod new_chat_tests {
             username: String::new(),
             chat_id,
             jid: String::new(),
+        about: String::new(),
         }
     }
 

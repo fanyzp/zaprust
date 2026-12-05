@@ -1521,6 +1521,18 @@ pub enum BackendCommand {
         /// Chat JID of the contact.
         chat_jid: String,
     },
+    /// Fetch the About texts of many contacts in one user-info
+    /// round trip (the contacts facade's bulk query), for the
+    /// contact pickers' second row line. Answered with
+    /// [`BackendEvent::ContactsAbout`], which carries only the
+    /// contacts that hold a non-empty About (an unanswered
+    /// address and an empty About are both simply absent), or
+    /// [`BackendEvent::ContactsAboutFailed`] when the query
+    /// itself failed.
+    FetchContactsAbout {
+        /// Chat JIDs of the contacts to look up.
+        jids: Vec<String>,
+    },
     /// Fetch one contact's public identity (the contacts
     /// facade's user-info query): About, picture id, business
     /// flag and certified name, username, and the person's

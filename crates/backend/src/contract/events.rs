@@ -1868,6 +1868,24 @@ pub enum BackendEvent {
         /// The contact's About text.
         about: String,
     },
+    /// Many contacts' About texts arrived, answering
+    /// [`BackendCommand::FetchContactsAbout`]. Only contacts
+    /// holding a non-empty About are carried, as
+    /// (chat JID, About) pairs spelled with the address the
+    /// answer names; a requested contact missing from the
+    /// list has no About the caller may show.
+    ContactsAbout {
+        /// The (chat JID, About) pairs that hold an About.
+        abouts: Vec<(String, String)>,
+    },
+    /// A bulk About fetch failed (answering
+    /// [`BackendCommand::FetchContactsAbout`]): the query
+    /// could not be sent or the server refused it. Nothing
+    /// is known about any of the requested contacts.
+    ContactsAboutFailed {
+        /// Why the fetch failed, in user words.
+        message: String,
+    },
     /// A contact's public identity arrived, answering
     /// [`BackendCommand::FetchContactInfo`]. `None` means
     /// the server holds no entry for the address: an

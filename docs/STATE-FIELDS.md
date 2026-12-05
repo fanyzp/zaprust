@@ -31,6 +31,7 @@ partitions land.
 | `app.privacy_state` | `app.session.privacy_state` |
 | `app.contact_about` | `app.session.contact_about` |
 | `app.contact_about_requested` | `app.session.contact_about_requested` |
+| `app.contact_about_bulk_requested` | `app.session.contact_about_bulk_requested` |
 | `app.contact_info` | `app.session.contact_info` |
 | `app.contact_info_requested` | `app.session.contact_info_requested` |
 | `app.username_lookup_in_flight` | `app.session.username_lookup_in_flight` |

@@ -1381,6 +1381,14 @@ pub(crate) struct NewChatContact {
     /// the whole create. Empty for a demo roster entry, which
     /// has no address but its name.
     pub(crate) jid: String,
+    /// The person's About text, the picker row's second
+    /// line (folded to one line; see
+    /// `App::ensure_picker_abouts`), when the session's
+    /// About cache holds one (the bulk fetch the picker
+    /// runs on open). Empty when the cache holds none: the
+    /// contact set none, their privacy refuses the lookup,
+    /// or the answer has not landed yet.
+    pub(crate) about: String,
 }
 
 /// A cross-message text selection: the anchor and
@@ -2839,6 +2847,7 @@ impl App {
                 own_presence_sent: None,
                 contact_about: std::collections::HashMap::new(),
                 contact_about_requested: std::collections::HashSet::new(),
+                contact_about_bulk_requested: std::collections::HashSet::new(),
                 contact_info: std::collections::HashMap::new(),
                 contact_info_requested: std::collections::HashSet::new(),
                 username_lookup_in_flight: None,

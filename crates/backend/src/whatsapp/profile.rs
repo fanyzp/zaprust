@@ -514,6 +514,38 @@ pub(super) async fn fetch_contact_info(
     }))
 }
 
+/// Fetches many contacts' About texts in one user-info round
+/// trip (the bulk form of [`fetch_contact_info`]'s query), for
+/// the contact pickers' second row line. Returns the
+/// (address, About) pairs that hold a non-empty About, spelled
+/// with the address the answer names; an address the server
+/// holds no entry for, or whose About is empty, is simply
+/// absent. An `Err` is the lookup itself failing, in user
+/// words. Addresses that do not parse are skipped, never
+/// fatal: the picker built them from its own roster, so a bad
+/// one is a defect to survive, not a fetch to lose.
+pub(super) async fn fetch_contacts_about(
+    client: &Client,
+    jid_strs: &[String],
+) -> Result<Vec<(String, String)>, String> {
+    let jids: Vec<Jid> = jid_strs.iter().filter_map(|s| s.parse::<Jid>().ok()).collect();
+    if jids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let infos = client.contacts().get_user_info(&jids).await.map_err(|e| {
+        format!("The contact info did not reach the server: {}", super::util::error_words(&e))
+    })?;
+    Ok(infos
+        .into_values()
+        .filter_map(|info| {
+            info.status
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .map(|about| (info.jid.to_string(), about))
+        })
+        .collect())
+}
+
 /// The outcome of one [`lookup_username`] call, in the
 /// shapes the protocol boundary keeps distinct: a resolved
 /// person, a definitive no-such-username answer, an account
@@ -760,6 +792,9 @@ pub(super) async fn try_handle_profile(
             let about = super::profile::fetch_contact_about(&ctx.client, &chat_jid).await;
             ctx.events.emit(BackendEvent::ContactAbout { chat_jid, about });
         }
+        BackendCommand::FetchContactsAbout { jids } => {
+            spawn_contacts_about_fetch(ctx.client.clone(), ctx.events.clone(), jids);
+        }
         _ => return Err(cmd),
     }
     Ok(())
@@ -845,6 +880,37 @@ pub(super) async fn fetch_and_emit_contact_info(
             events.emit(crate::BackendEvent::ContactInfoFailed { chat_jid, message });
         }
     }
+}
+
+/// Fetches many contacts' About texts and emits the
+/// answer: the pairs holding a non-empty About as a
+/// ContactsAbout event, a failure as
+/// ContactsAboutFailed.
+pub(super) async fn fetch_and_emit_contacts_about(
+    client: &Client,
+    events: &crate::EventSink,
+    jids: Vec<String>,
+) {
+    match fetch_contacts_about(client, &jids).await {
+        Ok(abouts) => events.emit(crate::BackendEvent::ContactsAbout { abouts }),
+        Err(message) => events.emit(crate::BackendEvent::ContactsAboutFailed { message }),
+    }
+}
+
+/// Spawns the bulk About lookup as its own task, like
+/// FetchContactInfo: the user-info round trip takes
+/// network time and must not stall the serial dispatch
+/// loop, where a Disconnect queued behind it would wait
+/// out the lookup while the app has already entered
+/// LoggingOut and will not issue it again.
+pub(super) fn spawn_contacts_about_fetch(
+    client: std::sync::Arc<Client>,
+    events: crate::EventSink,
+    jids: Vec<String>,
+) {
+    tokio::spawn(async move {
+        fetch_and_emit_contacts_about(&client, &events, jids).await;
+    });
 }
 
 #[cfg(test)]

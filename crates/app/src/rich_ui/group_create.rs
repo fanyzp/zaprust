@@ -204,6 +204,7 @@ pub(crate) fn draw_participants_page(
 /// checkbox. An empty result paints the same no-contacts
 /// line the picker paints.
 fn draw_participant_list(app: &mut crate::state::App, ui: &mut egui::Ui, t: core::theme::Tokens) {
+    app.ensure_picker_abouts();
     let contacts = crate::live::filter_new_chat_contacts(
         &app.new_chat_contacts(),
         &app.panels.groups.create_search,
@@ -308,6 +309,16 @@ fn contact_row(
         rgb(t.text_primary),
         row.rect.width() - 86.0,
     );
+    if !contact.about.is_empty() {
+        crate::widgets::paint_row_snippet(
+            ui,
+            &row,
+            &contact.about,
+            egui::FontId::proportional(14.0),
+            rgb(t.text_secondary),
+            row.rect.right() - 52.0,
+        );
+    }
     let center = egui::pos2(row.rect.right() - 26.0, row.rect.center().y);
     if selected {
         ui.painter().circle_filled(center, 11.0, rgb(t.accent));

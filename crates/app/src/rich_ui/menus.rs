@@ -1795,6 +1795,7 @@ MenuChoice::ListPick { .. } => {
         if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             *open_self = true;
         }
+        self.ensure_picker_abouts();
         let contacts = crate::live::filter_new_chat_contacts(
             &self.new_chat_contacts(),
             &self.panels.new_chat.search,
@@ -2220,9 +2221,12 @@ fn new_chat_action_row(
 /// One contact row of the new-chat popup's picker step: the
 /// contact's profile photo when one resolves (see
 /// [`App::new_chat_contact_photo`]), else the initials
-/// avatar, then the name alone (the native row carries no
-/// number under it; the number still searches and dials),
-/// on the shared standard list row. Returns true when clicked.
+/// avatar, then the name with the person's About as its
+/// second line when the session's About cache holds one
+/// (the native row's second line; the row never carries
+/// the number under the name, the number still searches
+/// and dials), on the shared standard list row. Returns
+/// true when clicked.
 fn new_chat_contact_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -2255,6 +2259,16 @@ fn new_chat_contact_row(
         rgb(t.text_primary),
         row.rect.width() - 86.0,
     );
+    if !contact.about.is_empty() {
+        crate::widgets::paint_row_snippet(
+            ui,
+            &row,
+            &contact.about,
+            egui::FontId::proportional(14.0),
+            rgb(t.text_secondary),
+            row.rect.right() - 14.0,
+        );
+    }
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -2838,6 +2852,7 @@ mod tests {
             username: String::new(),
             chat_id: None,
             jid: String::new(),
+            about: String::new(),
         };
         assert_eq!(
             app.new_chat_contact_photo(&ctx, &mom),
@@ -2851,6 +2866,7 @@ mod tests {
             username: String::new(),
             chat_id: None,
             jid: String::new(),
+            about: String::new(),
         };
         assert_eq!(app.new_chat_contact_photo(&ctx, &stranger), None);
         let no_number = crate::state::NewChatContact {
@@ -2859,6 +2875,7 @@ mod tests {
             username: String::new(),
             chat_id: None,
             jid: String::new(),
+            about: String::new(),
         };
         assert_eq!(app.new_chat_contact_photo(&ctx, &no_number), None);
     }

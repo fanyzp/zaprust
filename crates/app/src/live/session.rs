@@ -1313,6 +1313,7 @@ impl crate::state::App {
         // fetched texts are a mirror and go at logout
         // (see end_live_session).
         self.session.contact_about_requested.clear();
+        self.session.contact_about_bulk_requested.clear();
         self.session.contact_info_requested.clear();
         // A number lookup in flight belonged to the
         // ended run: its outcome events carry the number
@@ -3140,6 +3141,7 @@ mod logout_tests {
             username: String::new(),
             chat_id: Some(1),
             jid: CHAT_JID.to_owned(),
+            about: String::new(),
         });
         app.panels.groups.create_name = "Draft group".to_owned();
         app.panels.groups.create_search = "sen".to_owned();

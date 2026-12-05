@@ -240,11 +240,12 @@ impl App {
         }
         // The Archived panel carries no search pill: the
         // native panel opens with its back header, the
-        // explainer and the rows, and searching archived
-        // chats runs from the plain list like every other
-        // search. The pill's entry points already gate on
-        // an empty query, so no typed search can be
-        // stranded by its absence here.
+        // explainer and the rows. Archived chats are still
+        // findable by title: a typed query on the plain
+        // list matches them (see `filter_chats`), so no
+        // search control is needed here. The pill's entry
+        // points already gate on an empty query, so no
+        // typed search can be stranded by its absence here.
         if self.shell.screen != crate::state::Screen::Archived {
             ui.add_space(SP_2);
             // Search owns its own row below the title: the
@@ -1703,6 +1704,92 @@ mod search_tests {
             chat.messages = core::model::demo_messages_for(chat.id);
         }
         (app, ctx)
+    }
+
+    /// Drives the chat list panel for a few frames and
+    /// returns the last frame's painted texts.
+    fn drive_chat_list(app: &mut App, ctx: &egui::Context) -> Vec<String> {
+        let mut time = 0.0f64;
+        let mut shapes = Vec::new();
+        for _ in 0..3 {
+            time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(1180.0, 760.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ctx| {
+                let mut root = egui::Ui::new(
+                    ctx.clone(),
+                    egui::Id::unique("chatlist_search_test_root"),
+                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(1180.0, 760.0),
+                    )),
+                );
+                app.draw_chat_list(&mut root);
+            });
+            out.textures_delta.clear();
+            shapes = out.shapes;
+        }
+        shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn archived_mike_app() -> (App, egui::Context) {
+        let (mut app, ctx) = app();
+        app.session.live = None;
+        app.session.live_mode = false;
+        let mike = app
+            .chatlist
+            .chats
+            .iter_mut()
+            .find(|c| c.title == "Mike Johnson")
+            .expect("the demo set has Mike Johnson");
+        mike.archived = true;
+        // The probe title appears in no message text and no
+        // preview, so only the chat row can paint it: the
+        // global Messages section (which matches message
+        // text, and would name this chat for a "mike" query)
+        // cannot satisfy the assertions below.
+        mike.title = "Zzarchived Probe".to_owned();
+        (app, ctx)
+    }
+
+    /// PR #233 follow-up (CodeRabbit 6203168273): a typed
+    /// query on the plain list paints the archived chat's
+    /// row, so an archived chat is findable by title from
+    /// the plain search even though the Archived panel
+    /// carries no search control.
+    #[test]
+    fn plain_search_paints_the_archived_chat_row() {
+        let (mut app, ctx) = archived_mike_app();
+        app.chatlist.search = "zzarchived".to_owned();
+        let texts = drive_chat_list(&mut app, &ctx);
+        assert!(
+            texts.iter().any(|t| t.contains("Zzarchived Probe")),
+            "a plain-list title query paints the archived chat, got {texts:?}"
+        );
+    }
+
+    /// The unsearched plain list still hides the archived
+    /// chat: no painted text names it.
+    #[test]
+    fn unsearched_plain_list_hides_the_archived_chat() {
+        let (mut app, ctx) = archived_mike_app();
+        let texts = drive_chat_list(&mut app, &ctx);
+        assert!(
+            texts.iter().all(|t| !t.contains("Zzarchived Probe")),
+            "an unsearched All list must not paint the archived chat, got {texts:?}"
+        );
     }
 
     /// A search hit row resolves the same portrait the chat

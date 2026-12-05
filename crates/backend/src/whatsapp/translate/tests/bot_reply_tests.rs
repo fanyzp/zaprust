@@ -1,4 +1,4 @@
-use super::{bot_reply_id, bot_reply_payload, structured_text};
+use super::{BotReplyTracker, bot_reply_id, bot_reply_payload, structured_text};
 use whatsapp_rust::prelude::wa;
 use whatsapp_rust::prelude::MessageField;
 
@@ -86,4 +86,57 @@ fn a_textless_rich_chunk_is_consumed_without_text() {
     let protocol = rich_chunk(&[]);
     let edited = bot_reply_payload(&protocol).expect("a rich-response edit is a bot chunk");
     assert_eq!(structured_text(edited), None);
+}
+
+// The filing book's rules, over the stream the
+// `a_streamed_reply_files_under_one_id` test models:
+// the first chunk creates the answer, later chunks
+// edit it, and the newest text wins.
+
+/// A stale chunk delivered after a newer one never
+/// files: the transcript keeps the newer body, and the
+/// final chunk still lands.
+#[test]
+fn a_stale_chunk_never_overwrites_a_newer_one() {
+    let mut tracker = BotReplyTracker::default();
+    assert!(tracker.accept("867051314767696@bot", "REPLY1", false, 10), "creation files");
+    assert!(tracker.accept("867051314767696@bot", "REPLY1", true, 12), "a newer chunk files");
+    assert!(
+        !tracker.accept("867051314767696@bot", "REPLY1", true, 11),
+        "an older chunk delivered late is refused"
+    );
+    assert!(
+        tracker.accept("867051314767696@bot", "REPLY1", true, 13),
+        "the final chunk still files"
+    );
+}
+
+/// An edit whose target no chunk created here files
+/// nothing: a chunk must not carry insert-or-replace
+/// authority under an arbitrary message's ID.
+#[test]
+fn an_edit_target_no_stream_created_is_refused() {
+    let mut tracker = BotReplyTracker::default();
+    assert!(
+        !tracker.accept("867051314767696@bot", "SOMEONE_ELSES_ID", true, 10),
+        "an unknown edit target files nothing"
+    );
+    assert!(
+        tracker.accept("867051314767696@bot", "SOMEONE_ELSES_ID", false, 10),
+        "the creation of that ID is a stream of its own"
+    );
+    assert!(
+        tracker.accept("867051314767696@bot", "SOMEONE_ELSES_ID", true, 11),
+        "its edits file once the creation landed"
+    );
+}
+
+/// Streams are scoped to their chat: the same answer ID
+/// in another bot chat is another stream.
+#[test]
+fn streams_are_scoped_to_their_chat() {
+    let mut tracker = BotReplyTracker::default();
+    assert!(tracker.accept("111@bot", "REPLY1", false, 10));
+    assert!(!tracker.accept("222@bot", "REPLY1", true, 11), "another chat's stream is unknown");
+    assert!(tracker.accept("222@bot", "REPLY1", false, 11), "its own creation files");
 }

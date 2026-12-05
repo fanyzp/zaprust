@@ -332,6 +332,12 @@ pub(super) async fn run_async(
     // stamp the persona onto sends to the offered bot.
     let bot_personas = super::bots::new_bot_personas();
     let bot_personas_conn = bot_personas.clone();
+    // The streamed bot replies this session filed (see
+    // super::translate::BotReplyTracker): the message pump
+    // consults it before filing a chunk, so a stale chunk
+    // never overwrites a newer answer.
+    let bot_replies = super::translate::new_bot_replies();
+    let bot_replies_msg = bot_replies.clone();
     // The account restriction checks (see super::restriction):
     // one per connect, plus a rate-limited recheck when a send is nacked with the restriction code.
     let restriction_checks = super::restriction::RestrictionChecks::new();
@@ -530,6 +536,7 @@ pub(super) async fn run_async(
             let retry = retry_for_messages.clone();
             let heal_attempts = heal_attempts_msg.clone();
             let identities = identities_msg.clone();
+            let bot_replies = bot_replies_msg.clone();
             let named_broadcasts = named_broadcasts_msg.clone();
             async move {
                 super::util::record_retry_target(
@@ -781,7 +788,7 @@ pub(super) async fn run_async(
                         pn,
                     );
                 }
-                if translate_special(&ctx, &sink, &book) {
+                if translate_special(&ctx, &sink, &book, &bot_replies) {
                     return;
                 }
                 // A status post is not a message in a

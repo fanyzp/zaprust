@@ -17,6 +17,7 @@ pub(in super::super) fn translate_special(
     ctx: &MessageContext,
     sink: &EventSink,
     book: &IdentityBook,
+    bot_replies: &std::sync::Mutex<BotReplyTracker>,
 ) -> bool {
     let source = &ctx.info.source;
     let chat_jid = source.chat.to_string();
@@ -118,7 +119,14 @@ pub(in super::super) fn translate_special(
         if chat_jid.ends_with("@bot") {
             if let Some(edited) = bot_reply_payload(protocol) {
                 if let Some(text) = structured_text(edited) {
-                    emit_bot_reply(ctx, sink, book, &chat_jid, text);
+                    // The filing book is held across the
+                    // accept and the upsert: two chunks of
+                    // one answer filing together must not
+                    // both pass the newness check against
+                    // the same newest timestamp.
+                    let mut replies =
+                        bot_replies.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    emit_bot_reply(ctx, sink, book, &chat_jid, text, &mut replies);
                 }
                 return true;
             }
@@ -234,17 +242,100 @@ pub(super) fn bot_reply_id<'a>(edit_target_id: Option<&'a str>, chunk_id: &'a st
     edit_target_id.unwrap_or(chunk_id)
 }
 
+/// Shared bot-reply filing state for one session (see
+/// [`BotReplyTracker`]), behind the same mutex discipline
+/// as the session's other shared books.
+pub(super) type BotReplies = std::sync::Arc<std::sync::Mutex<BotReplyTracker>>;
+
+/// A fresh, empty filing book for one session.
+pub(super) fn new_bot_replies() -> BotReplies {
+    std::sync::Arc::new(std::sync::Mutex::new(BotReplyTracker::default()))
+}
+
+/// The newest bot-reply chunk filed per streamed answer,
+/// keyed by the chat and the answer's own ID. A streamed
+/// Meta AI reply files every chunk as an upsert under the
+/// same ID with the chunk's text as the whole body, so a
+/// chunk that arrives after a newer one for the same
+/// answer would otherwise overwrite the transcript and
+/// the archive with its older body. The map's keys are
+/// also the record of which answer IDs this session
+/// created as bot replies: a chunk whose edit target
+/// names an ID no chunk created here never files under
+/// that message's ID. Entries are evicted oldest-first
+/// past the cap, so a long session cannot grow the book
+/// without bound; a stream whose creation was evicted
+/// files nothing more, and its answer keeps the text its
+/// last filed chunk left.
+#[derive(Default)]
+pub(super) struct BotReplyTracker {
+    newest: std::collections::HashMap<(String, String), i64>,
+    order: std::collections::VecDeque<(String, String)>,
+}
+
+/// Answers this session holds filing state for at once.
+const BOT_REPLY_TRACKED_STREAMS: usize = 1000;
+
+impl BotReplyTracker {
+    /// Whether this chunk may file, recording it when it
+    /// may: a chunk creating an answer always may (its own
+    /// stanza ID is the answer's ID); a chunk editing one
+    /// may only when this session already filed that
+    /// answer as a bot reply, and only when its timestamp
+    /// is not older than the newest chunk already filed
+    /// for it (an equal timestamp files again: two chunks
+    /// in one second are both the stream's current text).
+    /// A refused chunk files nothing, so the transcript
+    /// keeps the newer body.
+    pub(super) fn accept(
+        &mut self,
+        chat_jid: &str,
+        reply_id: &str,
+        is_edit: bool,
+        timestamp: i64,
+    ) -> bool {
+        let key = (chat_jid.to_owned(), reply_id.to_owned());
+        match self.newest.get(&key) {
+            Some(newest) => {
+                if timestamp < *newest {
+                    return false;
+                }
+                self.newest.insert(key, timestamp);
+                true
+            }
+            None => {
+                if is_edit {
+                    return false;
+                }
+                if self.newest.len() >= BOT_REPLY_TRACKED_STREAMS {
+                    if let Some(oldest) = self.order.pop_front() {
+                        self.newest.remove(&oldest);
+                    }
+                }
+                self.order.push_back(key.clone());
+                self.newest.insert(key, timestamp);
+                true
+            }
+        }
+    }
+}
+
 /// Files one chunk of a streamed Meta AI reply as a message
 /// upsert. The chunk's flattened rich-response text is the
 /// answer's whole body as it stands, so every chunk upserts
 /// the same message under the same ID with the current text,
 /// and the final chunk leaves the complete answer in place.
+/// A chunk the filing book refuses (an edit of an answer
+/// this session never created, or an older chunk delivered
+/// after a newer one) files nothing: the transcript keeps
+/// the newer body.
 fn emit_bot_reply(
     ctx: &MessageContext,
     sink: &EventSink,
     book: &IdentityBook,
     chat_jid: &str,
     text: String,
+    bot_replies: &mut BotReplyTracker,
 ) {
     let source = &ctx.info.source;
     let edit_target = ctx
@@ -254,6 +345,10 @@ fn emit_bot_reply(
         .and_then(|info| info.edit_target_id.as_ref().map(ToString::to_string));
     let chunk_id = ctx.info.id.to_string();
     let reply_id = bot_reply_id(edit_target.as_deref(), &chunk_id).to_owned();
+    let timestamp = ctx.info.timestamp.timestamp();
+    if !bot_replies.accept(chat_jid, &reply_id, edit_target.is_some(), timestamp) {
+        return;
+    }
     let push_name = ctx.info.push_name.trim();
     let sender_jid = source.sender.to_string();
     let sender_name = if source.is_from_me {
@@ -261,7 +356,6 @@ fn emit_bot_reply(
     } else {
         Some(book.sender_label(&sender_jid, push_name))
     };
-    let timestamp = ctx.info.timestamp.timestamp();
     let chat = LiveChat {
         jid: chat_jid.to_owned(),
         title: book.dm_title(chat_jid, sender_name.as_deref()),

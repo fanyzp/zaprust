@@ -224,12 +224,17 @@ mod tests {
         let tracker = FavoritesTracker::new();
         assert_eq!(tracker.current(), None, "a fresh session knows no favorites");
         assert_eq!(
-            crate::favorites::next_favorites(tracker.current().as_deref(), "111@s.whatsapp.net", true),
+            crate::favorites::next_favorites(
+                tracker.current().as_deref(),
+                "111@s.whatsapp.net",
+                true
+            ),
             Err(crate::favorites::FAVORITES_NOT_SYNCED.to_owned()),
             "an unseeded tracker refuses the toggle"
         );
         let mut action = whatsapp_rust::prelude::wa::sync_action_value::FavoritesAction::default();
-        let mut entry = whatsapp_rust::prelude::wa::sync_action_value::favorites_action::Favorite::default();
+        let mut entry =
+            whatsapp_rust::prelude::wa::sync_action_value::favorites_action::Favorite::default();
         entry.id = Some("111@s.whatsapp.net".to_owned());
         action.favorites = vec![entry];
         let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
@@ -253,5 +258,4 @@ mod tests {
             "a seeded tracker computes the toggle instead of refusing"
         );
     }
-
 }

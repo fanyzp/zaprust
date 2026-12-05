@@ -24,3 +24,11 @@ pub(super) fn emit_resync_result(
         events.emit(crate::BackendEvent::AppStateResynced);
     }
 }
+
+/// Answers one resync command in the fake backend: the
+/// scripted failure is taken from the context's failure
+/// queue and the paired event is emitted.
+pub(super) fn handle(ctx: &mut super::FakeCtx<'_>) {
+    let failed = super::take_failure(&mut ctx.fail_next, "ResyncAppState");
+    emit_resync_result(&ctx.events, &ctx.command_log, failed);
+}

@@ -77,7 +77,11 @@ pub(super) fn landed_fetch_for_a_deleted_chat_is_removed_on_arrival() {
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
     assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "the chat starts present");
-    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned(), from_snapshot_replay: false }).unwrap();
+    tx.send(BackendEvent::ChatDeleted {
+        chat_jid: CHAT_JID.to_owned(),
+        from_snapshot_replay: false,
+    })
+    .unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat is deleted");
     // The in-flight fetches land after the sweep, writing

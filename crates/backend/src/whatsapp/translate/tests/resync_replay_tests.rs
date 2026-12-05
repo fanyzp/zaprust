@@ -13,9 +13,8 @@ fn at() -> whatsapp_rust::wacore::chrono::DateTime<whatsapp_rust::wacore::chrono
 }
 
 fn delete_event() -> Event {
-    let jid = "6281234567890@s.whatsapp.net"
-        .parse::<whatsapp_rust::prelude::Jid>()
-        .expect("valid jid");
+    let jid =
+        "6281234567890@s.whatsapp.net".parse::<whatsapp_rust::prelude::Jid>().expect("valid jid");
     Event::DeleteChatUpdate(
         DeleteChatUpdate::builder()
             .jid(jid)
@@ -30,9 +29,8 @@ fn delete_event() -> Event {
 }
 
 fn clear_event() -> Event {
-    let jid = "6281234567890@s.whatsapp.net"
-        .parse::<whatsapp_rust::prelude::Jid>()
-        .expect("valid jid");
+    let jid =
+        "6281234567890@s.whatsapp.net".parse::<whatsapp_rust::prelude::Jid>().expect("valid jid");
     Event::ClearChatUpdate(
         ClearChatUpdate::builder()
             .jid(jid)
@@ -55,10 +53,7 @@ fn a_replayed_delete_is_tagged_as_from_the_snapshot_replay() {
     let (sink, rx) = sink();
     translate_event(&delete_event(), &sink, &[], &mut super::IdentityBook::default(), true);
     assert!(
-        matches!(
-            rx.try_recv(),
-            Ok(BackendEvent::ChatDeleted { from_snapshot_replay: true, .. })
-        ),
+        matches!(rx.try_recv(), Ok(BackendEvent::ChatDeleted { from_snapshot_replay: true, .. })),
         "the replayed delete is tagged"
     );
 }
@@ -70,10 +65,7 @@ fn an_ordinary_delete_is_not_tagged() {
     let (sink, rx) = sink();
     translate_event(&delete_event(), &sink, &[], &mut super::IdentityBook::default(), false);
     assert!(
-        matches!(
-            rx.try_recv(),
-            Ok(BackendEvent::ChatDeleted { from_snapshot_replay: false, .. })
-        ),
+        matches!(rx.try_recv(), Ok(BackendEvent::ChatDeleted { from_snapshot_replay: false, .. })),
         "the ordinary delete is untagged"
     );
 }
@@ -87,11 +79,7 @@ fn a_replayed_clear_is_tagged_as_from_the_snapshot_replay() {
     assert!(
         matches!(
             rx.try_recv(),
-            Ok(BackendEvent::ChatCleared {
-                delete_starred: true,
-                from_snapshot_replay: true,
-                ..
-            })
+            Ok(BackendEvent::ChatCleared { delete_starred: true, from_snapshot_replay: true, .. })
         ),
         "the replayed clear is tagged"
     );
@@ -103,10 +91,7 @@ fn an_ordinary_clear_is_not_tagged() {
     let (sink, rx) = sink();
     translate_event(&clear_event(), &sink, &[], &mut super::IdentityBook::default(), false);
     assert!(
-        matches!(
-            rx.try_recv(),
-            Ok(BackendEvent::ChatCleared { from_snapshot_replay: false, .. })
-        ),
+        matches!(rx.try_recv(), Ok(BackendEvent::ChatCleared { from_snapshot_replay: false, .. })),
         "the ordinary clear is untagged"
     );
 }

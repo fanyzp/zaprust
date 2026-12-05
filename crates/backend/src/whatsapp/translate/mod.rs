@@ -1112,9 +1112,6 @@ mod bot_reply_tests;
 #[path = "tests/clear_chat_action_tests.rs"]
 mod clear_chat_action_tests;
 #[cfg(test)]
-#[path = "tests/resync_replay_tests.rs"]
-mod resync_replay_tests;
-#[cfg(test)]
 #[path = "tests/creation_upsert_tests.rs"]
 mod creation_upsert_tests;
 #[cfg(test)]
@@ -1150,6 +1147,9 @@ mod qr_expiry_translate_tests;
 #[cfg(test)]
 #[path = "tests/receipt_translate_tests.rs"]
 mod receipt_translate_tests;
+#[cfg(test)]
+#[path = "tests/resync_replay_tests.rs"]
+mod resync_replay_tests;
 #[cfg(test)]
 #[path = "tests/saved_contacts_translate_tests.rs"]
 mod saved_contacts_translate_tests;

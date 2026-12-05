@@ -95,7 +95,7 @@ pub(super) fn live_app() -> (
         times: HashMap::new(),
         fake: true,
         logout_requested: false,
-            app_state_resyncing: false,
+        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: HashMap::new(),
@@ -2735,14 +2735,22 @@ pub(super) fn batched_delete_is_not_undone_by_a_queued_upsert() {
     // One batch: an upsert (queued for the flush), then
     // the delete. The flush runs after both.
     tx.send(counted_upsert(4)).unwrap();
-    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned(), from_snapshot_replay: false }).unwrap();
+    tx.send(BackendEvent::ChatDeleted {
+        chat_jid: CHAT_JID.to_owned(),
+        from_snapshot_replay: false,
+    })
+    .unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
     assert!(!archived(&app), "and the queued upsert does not resurrect its archive row");
 
     // Delete first, then an upsert, in one batch: the
     // chat is re-created and lands in both layers.
-    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned(), from_snapshot_replay: false }).unwrap();
+    tx.send(BackendEvent::ChatDeleted {
+        chat_jid: CHAT_JID.to_owned(),
+        from_snapshot_replay: false,
+    })
+    .unwrap();
     tx.send(counted_upsert(2)).unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "the re-created chat is listed");
@@ -2774,7 +2782,11 @@ pub(super) fn batched_delete_is_not_undone_by_a_queued_message() {
         false,
     )))
     .unwrap();
-    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned(), from_snapshot_replay: false }).unwrap();
+    tx.send(BackendEvent::ChatDeleted {
+        chat_jid: CHAT_JID.to_owned(),
+        from_snapshot_replay: false,
+    })
+    .unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(stored(&app), 0, "the queued message is not archived after the delete");
 }
@@ -8452,7 +8464,11 @@ pub(super) fn server_chat_deleted_removes_the_chat_everywhere() {
     app.sync_conversation();
     assert_eq!(app.conversation.conversation.len(), 1, "the doomed chat is open");
 
-    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned(), from_snapshot_replay: false }).unwrap();
+    tx.send(BackendEvent::ChatDeleted {
+        chat_jid: CHAT_JID.to_owned(),
+        from_snapshot_replay: false,
+    })
+    .unwrap();
     drain_all(&mut app, &ctx);
 
     assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");

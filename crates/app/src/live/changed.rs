@@ -1762,7 +1762,11 @@ mod star_pin_tests {
             app.chatlist.chats.iter().any(|c| c.id == chat_id),
             "the chat stays until the server confirms"
         );
-        tx.send(BackendEvent::ChatDeleted { chat_jid: GROUP_JID.to_owned(), from_snapshot_replay: false }).unwrap();
+        tx.send(BackendEvent::ChatDeleted {
+            chat_jid: GROUP_JID.to_owned(),
+            from_snapshot_replay: false,
+        })
+        .unwrap();
         drain_all(&mut app, &ctx);
         assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
         assert!(app.conversation.pending_chat_deletes.is_empty(), "the wait is settled");

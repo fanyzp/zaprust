@@ -244,11 +244,13 @@ pub(super) fn bot_reply_id<'a>(edit_target_id: Option<&'a str>, chunk_id: &'a st
 
 /// Shared bot-reply filing state for one session (see
 /// [`BotReplyTracker`]), behind the same mutex discipline
-/// as the session's other shared books.
-pub(super) type BotReplies = std::sync::Arc<std::sync::Mutex<BotReplyTracker>>;
+/// as the session's other shared books. Crate-visible: the
+/// session owns the book and hands it to the translate
+/// pump, which lives in a sibling module.
+pub(crate) type BotReplies = std::sync::Arc<std::sync::Mutex<BotReplyTracker>>;
 
 /// A fresh, empty filing book for one session.
-pub(super) fn new_bot_replies() -> BotReplies {
+pub(crate) fn new_bot_replies() -> BotReplies {
     std::sync::Arc::new(std::sync::Mutex::new(BotReplyTracker::default()))
 }
 
@@ -268,7 +270,7 @@ pub(super) fn new_bot_replies() -> BotReplies {
 /// files nothing more, and its answer keeps the text its
 /// last filed chunk left.
 #[derive(Default)]
-pub(super) struct BotReplyTracker {
+pub(crate) struct BotReplyTracker {
     newest: std::collections::HashMap<(String, String), i64>,
     order: std::collections::VecDeque<(String, String)>,
 }

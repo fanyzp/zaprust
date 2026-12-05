@@ -20,7 +20,7 @@ pub(super) fn is_broadcast_list(jid: &str) -> bool {
 }
 
 /// The chat a command sends to, when the command is one of the
-/// five chat-send kinds: those are the commands the dispatch loop
+/// six chat-send kinds: those are the commands the dispatch loop
 /// routes onto per-chat send queues. Everything else returns
 /// `None` and keeps the serial dispatch path.
 pub(super) fn chat_send_target(cmd: &BackendCommand) -> Option<&str> {
@@ -29,6 +29,7 @@ pub(super) fn chat_send_target(cmd: &BackendCommand) -> Option<&str> {
         | BackendCommand::SendMedia { chat_jid, .. }
         | BackendCommand::SendLocation { chat_jid, .. }
         | BackendCommand::SendContact { chat_jid, .. }
+        | BackendCommand::SendComment { chat_jid, .. }
         | BackendCommand::SendInteractiveResponse { chat_jid, .. } => Some(chat_jid),
         _ => None,
     }
@@ -70,6 +71,7 @@ pub(super) fn queued_send_identity(cmd: &BackendCommand) -> Option<(String, Opti
         | BackendCommand::SendMedia { chat_jid, send_id, .. }
         | BackendCommand::SendLocation { chat_jid, send_id, .. }
         | BackendCommand::SendContact { chat_jid, send_id, .. }
+        | BackendCommand::SendComment { chat_jid, send_id, .. }
         | BackendCommand::SendInteractiveResponse { chat_jid, send_id, .. } => {
             Some((chat_jid.clone(), send_id.clone()))
         }
@@ -196,7 +198,7 @@ pub(super) async fn execute_chat_send_guarded(
     }
 }
 
-/// Executes one chat send from a chat's send queue: the five
+/// Executes one chat send from a chat's send queue: the six
 /// send kinds, with the same behavior (same cache warm,
 /// same link preview, same 600-second media budget, same
 /// outcome events),
@@ -485,7 +487,25 @@ pub(super) async fn execute_chat_send(
                 }
             }
         }
-        // The dispatch loop routes only the five send kinds here;
+        BackendCommand::SendComment {
+            chat_jid,
+            send_id,
+            parent_id,
+            parent_sender_jid,
+            parent_from_me,
+            body,
+        } => {
+            let send = super::comments::CommentSend {
+                chat_jid,
+                send_id,
+                parent_id,
+                parent_sender_jid,
+                parent_from_me,
+                body,
+            };
+            super::comments::execute_send_comment(client, events, send).await;
+        }
+        // The dispatch loop routes only the six send kinds here;
         // anything else is a routing bug, and dropping it loudly
         // in the log beats silently losing a command.
         other => {

@@ -736,6 +736,12 @@ pub(super) fn history_message(
     let (forwarded, score) = super::util::forwarding_of(proto);
     msg.forwarded = forwarded || score > 0;
     msg.forwarding_score = score;
+    // A comment in a history payload names its parent post in
+    // its wrapper's target key (see comment_parent_id_of); an
+    // encrypted comment's linkage never enters a history
+    // payload, so history comments that arrived encrypted keep
+    // no parent here.
+    msg.comment_parent_id = super::super::comments::comment_parent_id_of(proto);
     seal_view_once_content(&mut msg);
     Some(msg)
 }
@@ -1530,6 +1536,18 @@ pub(in super::super) fn translate_message(
     let (forwarded, score) = super::util::forwarding_of(&ctx.message);
     msg.forwarded = forwarded || score > 0;
     msg.forwarding_score = score;
+    // A comment's parent linkage: an encrypted comment the
+    // library decrypted arrives as its inner body, with the
+    // parent post key carried on the context; a plain comment
+    // wrapper names its target in the payload itself. Either
+    // way the comment files in the post's own chat, threaded
+    // under the post it names here.
+    msg.comment_parent_id = ctx
+        .comment_target
+        .as_deref()
+        .and_then(|key| key.id.clone())
+        .filter(|id| !id.is_empty())
+        .or_else(|| super::super::comments::comment_parent_id_of(&ctx.message));
     seal_view_once_content(&mut msg);
     Some((chat, msg))
 }

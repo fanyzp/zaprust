@@ -2112,6 +2112,12 @@ pub(super) fn try_handle_messages(
             }
 
         }
+        BackendCommand::SendComment { chat_jid, send_id, parent_id, body, .. } => {
+            super::comment::send_comment(
+                ctx,
+                super::comment::CommentCommand { chat_jid, send_id, parent_id, body },
+            );
+        }
         BackendCommand::SendInteractiveResponse {
             chat_jid,
             send_id,

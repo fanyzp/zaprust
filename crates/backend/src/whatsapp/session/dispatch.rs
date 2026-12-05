@@ -45,6 +45,7 @@ pub(super) async fn try_handle_core(
         | BackendCommand::SendMedia { .. }
         | BackendCommand::SendLocation { .. }
         | BackendCommand::SendContact { .. }
+        | BackendCommand::SendComment { .. }
         | BackendCommand::SendInteractiveResponse { .. } => {
             // Chat sends never reach the handler: the
             // dispatch loop intercepts them and runs them

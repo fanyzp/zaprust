@@ -262,7 +262,15 @@ pub(crate) fn new_bot_replies() -> BotReplies {
 /// past the cap, so a long session cannot grow the book
 /// without bound; a stream whose creation was evicted
 /// files nothing more, and its answer keeps the text its
-/// last filed chunk left.
+/// last filed chunk left. A backend restart is the same
+/// loss all at once: the new run starts with an empty
+/// book, so a continuation chunk for an answer filed
+/// before the restart is refused as an unknown edit
+/// target. That is the accepted tradeoff of keeping the
+/// book in memory, not a new invariant: rehydrating it
+/// would need the app to seed the backend's book from
+/// the transcript on every (re)connect, a channel this
+/// session does not have.
 #[derive(Default)]
 pub(crate) struct BotReplyTracker {
     newest: std::collections::HashMap<(String, String), i64>,

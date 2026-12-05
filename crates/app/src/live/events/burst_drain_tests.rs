@@ -5086,12 +5086,36 @@ pub(super) fn starred_panel_rebuilds_when_an_unmirrored_star_is_unstarred() {
 /// loaded conversation never saw: the panel lists stars
 /// the archive holds, so the row's message is not in
 /// memory, and before the fix the unstar returned
-/// silently and the row stayed put.
+/// silently and the row stayed put. The seed strips the
+/// protocol identity too (the mirror inserted it when
+/// the star first arrived), so the toggle must recover
+/// it from the archive: the StarMessage it sends has to
+/// carry the archived chat JID, the protocol ID, and
+/// `star: false`, or the unstar would clear only the
+/// local flag while WhatsApp kept the star.
 #[test]
 pub(super) fn starred_panel_unstar_removes_an_unmirrored_star() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx) = live_app();
     app.chatlist.selected_chat = 0;
     let mid = seed_unmirrored_star(&mut app, &tx, &ctx);
+    let chat_id = jid_id(CHAT_JID);
+    // The seed's drain auto-selected the chat and synced
+    // its conversation from the mirror, so the working
+    // copies still hold the row: reset them too, the same
+    // stranded-state surgery the archive-pass test uses,
+    // so the row resolves only from the archive.
+    app.chatlist.selected_chat = 0;
+    app.conversation.conversation.clear();
+    if let Some(chat) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
+        chat.messages.retain(|m| m.id != mid);
+    }
+    app.session.protocol_ids.remove(&mid);
+    app.session.live.as_mut().unwrap().jids.remove(&chat_id);
+    assert!(
+        !app.session.protocol_ids.contains_key(&mid)
+            && !app.session.live.as_ref().unwrap().jids.contains_key(&chat_id),
+        "the star now stands with no protocol identity to send with"
+    );
     {
         let memo = app.starred_view();
         assert!(
@@ -5099,7 +5123,19 @@ pub(super) fn starred_panel_unstar_removes_an_unmirrored_star() {
             "the panel first shows the archived star"
         );
     }
-    app.media_hub_toggle_star(jid_id(CHAT_JID), mid);
+    app.media_hub_toggle_star(chat_id, mid);
+    let sent: Vec<BackendCommand> = std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
+    let star = sent.iter().find_map(|c| match c {
+        BackendCommand::StarMessage { chat_jid, message_id, star, .. } => {
+            Some((chat_jid.clone(), message_id.clone(), *star))
+        }
+        _ => None,
+    });
+    assert_eq!(
+        star,
+        Some((CHAT_JID.to_owned(), "s1".to_owned(), false)),
+        "the unstar reaches WhatsApp with the archived identity: {sent:?}"
+    );
     assert_eq!(archived_flags(&app, "s1"), 0, "the unstar cleared the stored star");
     let memo = app.starred_view();
     assert!(

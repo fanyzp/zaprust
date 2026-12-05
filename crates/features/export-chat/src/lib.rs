@@ -311,6 +311,27 @@ mod tests {
         assert!(txt.contains("[10:31] Business: 123-456"), "{txt}");
     }
 
+    /// A deleted official notice exports its placeholder,
+    /// not its original text: the local-only delete path
+    /// marks the row deleted and leaves the body in place,
+    /// so both service branches must read through the same
+    /// `body_text` the participant branch already uses.
+    #[test]
+    fn a_deleted_encryption_notice_exports_as_the_placeholder() {
+        use core::model::NoticeKind;
+        let chats = demo_chats();
+        let mut notice = Message::mine(32, "the secret notice text", "10:32");
+        notice.kind = MessageKind::Notice(NoticeKind::Encryption);
+        notice.deleted = true;
+        let msgs = vec![notice];
+        let md = export_markdown(&chats[0], &msgs, "2026-11-14");
+        assert!(md.contains("> _[this message was deleted]_"), "{md}");
+        assert!(!md.contains("the secret notice text"), "the deleted body leaked: {md}");
+        let txt = export_text(&chats[0], &msgs, "2026-11-14");
+        assert!(txt.contains("--- [this message was deleted] ---"), "{txt}");
+        assert!(!txt.contains("the secret notice text"), "the deleted body leaked: {txt}");
+    }
+
     #[test]
     fn filename_is_filesystem_safe() {
         let chats = demo_chats();

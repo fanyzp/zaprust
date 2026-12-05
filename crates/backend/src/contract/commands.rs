@@ -482,6 +482,10 @@ pub enum BackendCommand {
         options: Vec<String>,
         /// Whether several options may be selected.
         multiple: bool,
+        /// Quiz mode: the index of the correct option. A quiz
+        /// is always single-select (`multiple` is ignored);
+        /// `None` creates a regular poll.
+        correct: Option<usize>,
     },
     /// Vote in a poll (replaces my previous vote set).
     VotePoll {

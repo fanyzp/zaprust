@@ -788,19 +788,14 @@ pub(in super::super) fn poll_creation_upsert(
     question: &str,
     options: &[String],
     multiple: bool,
+    correct: Option<usize>,
     message_id: &str,
     secret: &[u8],
     creator: &str,
     now: i64,
 ) -> LiveMessage {
     let mut msg = LiveMessage::text(message_id, chat_jid, None, question, now, true);
-    msg.kind = LiveMessageKind::Poll {
-        question: question.to_owned(),
-        options: options.iter().map(|o| (o.clone(), 0)).collect(),
-        multiple,
-        my_votes: Vec::new(),
-        correct: None,
-    };
+    msg.kind = super::super::poll_quiz::created_poll_kind(question, options, multiple, correct);
     msg.poll_secret = Some(secret.to_vec());
     msg.poll_creator = Some(creator.to_owned());
     msg.delivery = Some(crate::DeliveryState::Sent);
@@ -2217,7 +2212,7 @@ fn classify_unwrapped_deep(
                 options,
                 multiple: selectable != 1,
                 my_votes: Vec::new(),
-                correct: None,
+                correct: super::super::poll_quiz::quiz_correct_index(poll),
             },
             false,
         );

@@ -689,6 +689,7 @@ fn create_poll_vote_and_react_commands_flow_through_the_fake() {
             question: "Contract poll?".to_owned(),
             options: vec!["Yes".to_owned(), "No".to_owned()],
             multiple: false,
+            correct: None,
         })
         .unwrap();
     let events = collect_until(&ch.events, 5, |e| {
@@ -748,6 +749,7 @@ fn create_poll(ch: &BackendChannels, question: &str, multiple: bool) -> String {
             question: question.to_owned(),
             options: vec!["Alpha".to_owned(), "Beta".to_owned(), "Gamma".to_owned()],
             multiple,
+            correct: None,
         })
         .unwrap();
     let events = collect_until(&ch.events, 5, |e| {

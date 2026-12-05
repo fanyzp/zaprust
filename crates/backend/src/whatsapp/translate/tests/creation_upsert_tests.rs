@@ -13,6 +13,7 @@ fn poll_creation_upsert_carries_the_contract_fields() {
         "Lunch?",
         &["Rice".to_owned(), "Noodles".to_owned()],
         false,
+        None,
         "POLL1",
         &[9u8; 32],
         "me@s.whatsapp.net",

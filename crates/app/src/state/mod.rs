@@ -2248,6 +2248,10 @@ pub(crate) struct PollDraft {
     pub(crate) options: Vec<String>,
     /// Multiple-choice toggle.
     pub(crate) multiple: bool,
+    /// Quiz mode toggle: one option is the correct answer.
+    pub(crate) quiz: bool,
+    /// Index into `options` of the correct answer, in quiz mode.
+    pub(crate) correct: Option<usize>,
 }
 
 /// The event builder's draft: the create form's fields, and the
@@ -4550,6 +4554,8 @@ mod tests {
             question: "Lunch?".to_owned(),
             options: vec!["Yes".to_owned(), "No".to_owned()],
             multiple: false,
+            quiz: false,
+            correct: None,
         });
         app.conversation.composer.location_draft = Some(LocationDraft {
             name: "Office".to_owned(),

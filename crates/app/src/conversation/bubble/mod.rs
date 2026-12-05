@@ -41,7 +41,7 @@ use media::{
     CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H,
     DOC_THUMB_H, VIEW_ONCE_THUMB,
 };
-use poll::poll_option_row_h;
+use poll::{paint_poll_option_mark, poll_option_row_h, quiz_reveal};
 use system::{
     buttons_block_h, event_card_h, event_desc_h, event_row_h, event_show_guests, event_tally_line,
     interactive_line_h, list_block_h, order_summary_line, BUTTON_ROW_PITCH, EVENT_GUESTS_H,

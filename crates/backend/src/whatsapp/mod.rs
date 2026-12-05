@@ -31,6 +31,9 @@ mod groups;
 mod heal_titles;
 mod history_page;
 mod link_previews;
+mod poll_quiz;
+#[cfg(test)]
+mod poll_quiz_tests;
 mod privacy;
 mod profile;
 mod restriction;

@@ -9,6 +9,7 @@
 mod actions;
 mod business;
 mod changed;
+pub(crate) mod comment;
 mod events;
 mod favorites;
 mod media;
@@ -2893,6 +2894,10 @@ pub(crate) fn to_message_with_flags(live: &LiveMessage, flags: i64) -> Message {
         forwarded,
         forwarding_score: live.forwarding_score,
         expires_at: u64::try_from(live.expires_at).unwrap_or(0),
+        comment_parent: live
+            .comment_parent_id
+            .as_deref()
+            .map(|parent| message_id(&live.chat_jid, parent)),
     }
 }
 

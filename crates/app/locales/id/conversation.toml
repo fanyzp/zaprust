@@ -63,6 +63,8 @@
 "menu.message_info" = "Info pesan"
 "menu.message_info_live_only" = "Peristiwa laporan terperinci muncul di sini dalam mode live."
 "menu.reply" = "Balas"
+"menu.comment" = "Komentar"
+"composer.commenting_on" = "Mengomentari {name}"
 "menu.resend" = "Kirim ulang"
 "menu.react" = "Beri reaksi…"
 "menu.copy_text" = "Salin teks"

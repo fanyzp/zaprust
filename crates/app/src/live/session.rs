@@ -1663,6 +1663,7 @@ impl crate::state::App {
         let mid = message_id(chat_jid, proto_id);
         self.session.protocol_ids.insert(mid, proto_id.to_owned());
         let mut bound = false;
+        let mut bound_old_proto: Option<String> = None;
         if let Some(session) = &mut self.session.live {
             // The search enumerates positions so the index entry
             // can follow the bind when the echo still carries a
@@ -1700,6 +1701,7 @@ impl crate::state::App {
                 Some((pos, old_id))
             });
             if let Some((pos, old_id)) = bind {
+                bound_old_proto = self.session.protocol_ids.get(&old_id).cloned();
                 if old_id != mid {
                     session.reindex_message_id(chat_id, pos, old_id, mid);
                     // The preview memo follows the rename, or it names a dead ID.
@@ -1724,6 +1726,21 @@ impl crate::state::App {
             self.refresh_preview_from_mirror(chat_id);
         }
         if bound {
+            // A send whose wire ID the library assigned (a
+            // channel comment) filed its pending archive row
+            // under the app-minted ID: migrate that row to the
+            // confirmed protocol ID before the delivery write
+            // below looks for it, or the minted row stays
+            // Sending forever and resend refuses it as unsettled.
+            if let Some(old_proto) = bound_old_proto.as_deref() {
+                if old_proto != proto_id {
+                    if let Some(store) =
+                        self.session.live.as_ref().and_then(|session| session.store.as_ref())
+                    {
+                        let _ = store.rekey_message(chat_jid, old_proto, proto_id);
+                    }
+                }
+            }
             // The confirmation is archived through the monotonic
             // delivery path: a pending row advances to Sent, and
             // a row the receipts already advanced further is
@@ -1968,11 +1985,45 @@ impl crate::state::App {
             return false;
         };
         let ephemeral_secs = self.ephemeral_secs_of(chat_id);
+        // A comment echo is a Text-kind message whose wire
+        // form is the comment send, not a plain text: without
+        // its parent linkage a resend would land as an
+        // unthreaded chat message. Resolve the parent's
+        // protocol identity the same way the original send
+        // did; a parent this session cannot name refuses the
+        // resend instead of degrading it.
+        let comment_resend = match msg.comment_parent {
+            Some(parent_app) => {
+                let Some(parent_proto) = self.session.protocol_ids.get(&parent_app).cloned()
+                else {
+                    return false;
+                };
+                let parent_sender = self.session.sender_jids.get(&parent_app).cloned();
+                let parent_from_me = self
+                    .session
+                    .live
+                    .as_ref()
+                    .and_then(|s| s.messages.get(&chat_id))
+                    .and_then(|entry| entry.iter().find(|(_, m)| m.id == parent_app))
+                    .is_some_and(|(_, m)| m.is_mine());
+                Some((parent_proto, parent_sender, parent_from_me))
+            }
+            None => None,
+        };
         // An interactive answer's echo is a plain text
         // message; without the retained spec it would fall
         // into the Text arm below and resend as a plain text,
         // losing the answer's binding to the original.
-        let command = if let Some(answer) = self.session.interactive_answers.get(&msg_id) {
+        let command = if let Some((parent_proto, parent_sender, parent_from_me)) = comment_resend {
+            BackendCommand::SendComment {
+                chat_jid: jid.clone(),
+                send_id: Some(proto_id.clone()),
+                parent_id: parent_proto,
+                parent_sender_jid: parent_sender,
+                parent_from_me,
+                body: msg.body.clone(),
+            }
+        } else if let Some(answer) = self.session.interactive_answers.get(&msg_id) {
             BackendCommand::SendInteractiveResponse {
                 chat_jid: jid.clone(),
                 send_id: Some(proto_id.clone()),

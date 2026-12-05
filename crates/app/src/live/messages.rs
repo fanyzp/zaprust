@@ -1100,7 +1100,25 @@ impl crate::state::App {
             }
             let entry = session.messages.entry(chat_id).or_default();
             let mut converted = to_message_with_flags(live, flags);
+            // A comment with no quote of its own borrows its
+            // parent post's identity for the quote header, the
+            // flattened presentation of the thread: the header
+            // names the post it comments on, in the quote
+            // grammar every bubble already speaks. The real
+            // linkage stays on `comment_parent`; this is only
+            // its display. A parent the mirror does not hold
+            // (not yet loaded) leaves the header empty rather
+            // than inventing one.
             placed_deleted = converted.deleted;
+            if converted.quoted_body.is_none() {
+                if let Some(parent_id) = converted.comment_parent {
+                    if let Some((_, parent)) = entry.iter().find(|(_, m)| m.id == parent_id) {
+                        converted.quoted_sender =
+                            Some(parent.sender.clone().unwrap_or_else(|| "You".to_owned()));
+                        converted.quoted_body = Some(parent.body.clone());
+                    }
+                }
+            }
             // A poll creation re-delivered (history sync, a
             // receipt-driven re-upsert) carries zero counts and no
             // ballots: keep the tallies the mirror has already
@@ -2562,6 +2580,82 @@ mod reaction_tests {
         assert_eq!(row.id, message_id(DM_JID, "stk-1"));
         assert!(matches!(row.kind, core::model::MessageKind::Sticker), "got {:?}", row.kind);
         assert_eq!(row.delivery, Some(Delivery::Sent));
+    }
+
+    /// A comment send's confirmation names the ID the library
+    /// assigned, not the app-minted ID the echo and its archive
+    /// row were filed under: the ack migrates the archive row
+    /// to the assigned ID and advances it to Sent, so the
+    /// pending row does not stay Sending forever under the
+    /// minted name (TRIAGE #127 stale pending archive row).
+    #[test]
+    fn comment_sent_ack_migrates_the_archive_row_to_the_assigned_id() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let chat_id = jid_id(GROUP_JID);
+        app.chatlist.selected_chat = chat_id;
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
+        let echo_app_id = message_id(GROUP_JID, "minted-c1");
+        let mut echo = Message::mine(echo_app_id, "a comment", "\u{2026}");
+        echo.delivery = Some(Delivery::Sending);
+        echo.comment_parent = Some(42);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
+        app.session.protocol_ids.insert(echo_app_id, "minted-c1".to_owned());
+        let store = app.session.live.as_ref().unwrap().store.clone().unwrap();
+        let mut archived =
+            LiveMessage::text("minted-c1", GROUP_JID, None, "a comment", 1_700_000_000, true);
+        archived.delivery = Some(backend::DeliveryState::Sending);
+        archived.comment_parent_id = Some("post-1".to_owned());
+        store.upsert_message(&archived, 0).unwrap();
+
+        app.apply_message_sent(GROUP_JID, "assigned-c1");
+
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        assert_eq!(mirror.len(), 1);
+        assert_eq!(mirror[0].1.id, message_id(GROUP_JID, "assigned-c1"));
+        assert_eq!(mirror[0].1.delivery, Some(Delivery::Sent));
+        let rows = store.messages(GROUP_JID).unwrap();
+        assert_eq!(rows.len(), 1, "the minted row migrated, not duplicated: {rows:?}");
+        assert_eq!(rows[0].0.id, "assigned-c1");
+        assert_eq!(rows[0].0.delivery, Some(backend::DeliveryState::Sent));
+        assert_eq!(rows[0].0.comment_parent_id.as_deref(), Some("post-1"));
+    }
+
+    /// A failed comment resends through the comment send path
+    /// with its parent linkage, not as a plain text (TRIAGE
+    /// #127 retried comment loses its parent).
+    #[test]
+    fn resend_of_a_failed_comment_goes_out_as_a_comment() {
+        let (mut app, _tx, _ctx, cmd_rx) = live_app();
+        let chat_id = jid_id(GROUP_JID);
+        app.chatlist.selected_chat = chat_id;
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
+        let parent_app_id = message_id(GROUP_JID, "post-1");
+        let post = Message::theirs(parent_app_id, "Alice", "the announcement", "09:00");
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, post, None);
+        app.session.protocol_ids.insert(parent_app_id, "post-1".to_owned());
+        app.session.sender_jids.insert(parent_app_id, ALICE_JID.to_owned());
+        let echo_app_id = message_id(GROUP_JID, "minted-c1");
+        let mut echo = Message::mine(echo_app_id, "a comment", "\u{2026}");
+        echo.delivery = Some(Delivery::Failed);
+        echo.comment_parent = Some(parent_app_id);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_001, echo, None);
+        app.session.protocol_ids.insert(echo_app_id, "minted-c1".to_owned());
+
+        assert!(app.resend_failed_message(echo_app_id));
+        match cmd_rx.try_recv() {
+            Ok(BackendCommand::SendComment { chat_jid, send_id, parent_id, parent_sender_jid, parent_from_me, body }) => {
+                assert_eq!(chat_jid, GROUP_JID);
+                assert_eq!(send_id.as_deref(), Some("minted-c1"));
+                assert_eq!(parent_id, "post-1");
+                assert_eq!(parent_sender_jid.as_deref(), Some(ALICE_JID));
+                assert!(!parent_from_me);
+                assert_eq!(body, "a comment");
+            }
+            other => panic!("expected a SendComment resend, got {other:?}"),
+        }
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        let echo = mirror.iter().find(|(_, m)| m.id == echo_app_id).unwrap();
+        assert_eq!(echo.1.delivery, Some(Delivery::Sending));
     }
 
     /// A media send is archived under its compose-time

@@ -1833,6 +1833,7 @@ pub(crate) struct ParkedComposer {
     pub(crate) staged: Vec<StagedMedia>,
     pub(crate) staged_caption: String,
     pub(crate) reply_to: Option<(u64, String, String)>,
+    pub(crate) comment_to: Option<(u64, String, String)>,
     pub(crate) editing_id: Option<u64>,
     pub(crate) poll_draft: Option<PollDraft>,
     pub(crate) location_draft: Option<LocationDraft>,
@@ -1844,6 +1845,7 @@ impl ParkedComposer {
         self.staged.is_empty()
             && self.staged_caption.is_empty()
             && self.reply_to.is_none()
+            && self.comment_to.is_none()
             && self.editing_id.is_none()
             && self.poll_draft.is_none()
             && self.location_draft.is_none()
@@ -1892,6 +1894,12 @@ pub(crate) struct ComposerState {
     pub(crate) location_draft: Option<LocationDraft>,
     /// Quote context for the next sent message: (id, sender, excerpt).
     pub(crate) reply_to: Option<(u64, String, String)>,
+    /// Comment context for the next sent message: the
+    /// announcement post it comments on, as (id, sender,
+    /// excerpt). Armed only in a community announcement group;
+    /// a send with this armed goes out as a channel comment on
+    /// that post instead of an ordinary chat message.
+    pub(crate) comment_to: Option<(u64, String, String)>,
     /// The message currently being edited, if any.
     pub(crate) editing_id: Option<u64>,
 }
@@ -2561,6 +2569,7 @@ impl App {
                     staged_caption: String::new(),
                     location_draft: None,
                     reply_to: None,
+                    comment_to: None,
                     editing_id: None,
                 },
                 unread_divider: initial_divider,
@@ -3190,6 +3199,7 @@ impl App {
             staged: std::mem::take(&mut self.conversation.composer.staged),
             staged_caption: std::mem::take(&mut self.conversation.composer.staged_caption),
             reply_to: self.conversation.composer.reply_to.take(),
+            comment_to: self.conversation.composer.comment_to.take(),
             editing_id: self.conversation.composer.editing_id.take(),
             poll_draft: self.conversation.composer.poll_draft.take(),
             location_draft: self.conversation.composer.location_draft.take(),
@@ -3205,6 +3215,7 @@ impl App {
             self.conversation.composer.staged = parked.staged;
             self.conversation.composer.staged_caption = parked.staged_caption;
             self.conversation.composer.reply_to = parked.reply_to;
+            self.conversation.composer.comment_to = parked.comment_to;
             self.conversation.composer.editing_id = parked.editing_id;
             self.conversation.composer.poll_draft = parked.poll_draft;
             self.conversation.composer.location_draft = parked.location_draft;
@@ -5152,6 +5163,25 @@ mod tests {
             Some(2001),
             "a settled message edits normally"
         );
+    }
+
+    /// Arming an edit clears the reply and comment targets:
+    /// the three composer targets are mutually exclusive, and
+    /// the submit takes the edit first, so a target left armed
+    /// would fire on the next plain send (TRIAGE #127 composer
+    /// target conflicts).
+    #[test]
+    fn start_edit_clears_the_reply_and_comment_targets() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.conversation.conversation.iter_mut().find(|m| m.id == 2001).unwrap().delivery =
+            Some(core::model::Delivery::Delivered);
+        app.conversation.composer.reply_to = Some((2001, "Alex".to_owned(), "hi".to_owned()));
+        app.conversation.composer.comment_to = Some((2001, "Alex".to_owned(), "hi".to_owned()));
+        app.start_edit(2001);
+        assert_eq!(app.conversation.composer.editing_id, Some(2001));
+        assert_eq!(app.conversation.composer.reply_to, None);
+        assert_eq!(app.conversation.composer.comment_to, None);
     }
 
     /// QA flag lands on the conversation at narrow widths.

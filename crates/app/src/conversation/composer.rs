@@ -612,6 +612,73 @@ impl App {
                                     });
                                     ui.add_space(SP_HALF);
                                 }
+                                if let Some((cid, csender, csnapshot)) =
+                                    self.conversation.composer.comment_to.clone()
+                                {
+                                    // The comment bar takes the
+                                    // reply bar's treatment (one
+                                    // inner card, one sender color
+                                    // bar on its edge): the two
+                                    // accessory bars are siblings.
+                                    // Its heading names the act,
+                                    // not just the author, because a
+                                    // comment is not a quote: the
+                                    // send goes out threaded under
+                                    // the post, not quoting it.
+                                    let cbody = self.quote_excerpt_now(cid, &csnapshot);
+                                    let cs_color = crate::widgets::sender_color(&csender, t);
+                                    composer_card(ui, t, |ui| {
+                                        ui.horizontal(|ui| {
+                                            let (bar, _) = ui.allocate_exact_size(
+                                                Vec2::new(3.0, 30.0),
+                                                Sense::hover(),
+                                            );
+                                            ui.painter().rect_filled(
+                                                bar,
+                                                CornerRadius::same(2),
+                                                cs_color,
+                                            );
+                                            ui.vertical(|ui| {
+                                                ui.label(
+                                                    RichText::new(crate::i18n::tf(
+                                                        "composer.commenting_on",
+                                                        "name",
+                                                        &csender,
+                                                    ))
+                                                    .font(crate::theme::semibold(
+                                                        crate::bubble::INNER_TITLE_SIZE,
+                                                    ))
+                                                    .color(cs_color),
+                                                );
+                                                ui.label(
+                                                    RichText::new(crate::widgets::truncate_chars(
+                                                        &cbody, 64,
+                                                    ))
+                                                    .size(crate::bubble::INNER_BODY_SIZE)
+                                                    .color(rgb(t.text_secondary)),
+                                                );
+                                            });
+                                            ui.with_layout(
+                                                Layout::right_to_left(Align::Center),
+                                                |ui| {
+                                                    if crate::widgets::icon_button(
+                                                        ui,
+                                                        t,
+                                                        crate::icons::Icon::X,
+                                                        24.0,
+                                                        &crate::i18n::t("common.cancel"),
+                                                        None,
+                                                    )
+                                                    .clicked()
+                                                    {
+                                                        self.conversation.composer.comment_to = None;
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    });
+                                    ui.add_space(SP_HALF);
+                                }
                                 if self.conversation.composer.editing_id.is_some() {
                                     // The edit bar takes the reply
                                     // bar's treatment exactly (one
@@ -1243,6 +1310,21 @@ impl App {
                                     // messages replaces
                                     // the send entirely.
                                     self.apply_edit(edit_id, &body);
+                                } else if self.session.live_mode
+                                    && self.conversation.composer.comment_to.is_some()
+                                    && crate::live::comment::live_comment_target(self).is_some()
+                                {
+                                    // A comment armed on an
+                                    // announcement post replaces
+                                    // the plain send entirely: the
+                                    // text goes out as an encrypted
+                                    // comment on that post, and the
+                                    // echo carries the parent
+                                    // linkage (see send_live_comment).
+                                    crate::live::comment::send_live_comment(self, &body);
+                                    self.conversation.composer.comment_to.take();
+                                    self.conversation.composer.reply_to = None;
+                                    self.set_typing(false);
                                 } else if self.session.live_mode {
                                     // Resolve the reply target's protocol
                                     // id and author JID so the quote rides
@@ -1292,6 +1374,13 @@ impl App {
                                             stamp.clone(),
                                         )
                                     };
+                                    if let Some((cid, _, _)) =
+                                        self.conversation.composer.comment_to.take()
+                                    {
+                                        if self.in_open_conversation(cid) {
+                                            msg.comment_parent = Some(cid);
+                                        }
+                                    }
                                     if let Some((qid, qs, qb)) =
                                         self.conversation.composer.reply_to.take()
                                     {

@@ -151,32 +151,33 @@ impl Store {
             }
         };
         let parse_existing = |text: &str| Self::parse_message_data(text, &msg.chat_jid, &msg.id);
-        existing_text.as_deref().map(parse_existing).transpose()?; // a corrupt stored payload refuses the rewrite: replaying it as text would silently erase what it held
-                                                                   // A fetched poster lands in the archive through
-                                                                   // set_video_thumbnail, not through the message mirror
-                                                                   // (whose thumbnail field stays empty for a video whose
-                                                                   // payload carried none). A later rewrite of the row (a
-                                                                   // reaction, an edit) must not erase the poster the fetch
-                                                                   // archived: when the incoming message carries no
-                                                                   // thumbnail, the stored one survives.
+        // The stored payload is parsed exactly once, here; every
+        // merge leg below reads this one parse (the legs used to
+        // parse it up to four more times, and the reactions leg
+        // ran a second SELECT of the row besides). A corrupt
+        // stored payload refuses the rewrite: replaying it as
+        // text would silently erase what it held.
+        let existing_data: Option<MessageData> =
+            existing_text.as_deref().map(parse_existing).transpose()?;
+        // A fetched poster lands in the archive through
+        // set_video_thumbnail, not through the message mirror
+        // (whose thumbnail field stays empty for a video whose
+        // payload carried none). A later rewrite of the row (a
+        // reaction, an edit) must not erase the poster the fetch
+        // archived: when the incoming message carries no
+        // thumbnail, the stored one survives.
         let preserved_thumbnail = if msg.video_thumbnail.is_none()
             && matches!(
                 msg.kind,
                 backend::LiveMessageKind::Media { media: backend::MediaKind::Video, .. }
             ) {
-            match &existing_text {
-                Some(text) => parse_existing(text)?.video_thumbnail,
-                None => None,
-            }
+            existing_data.as_ref().and_then(|data| data.video_thumbnail.clone())
         } else {
             None
         };
         // Delivery is synced state: a rewrite carrying a lesser
         // (or no) state must never lower what the archive knows.
-        let stored_delivery = existing_text
-            .as_deref()
-            .and_then(|text| parse_existing(text).ok())
-            .and_then(|data| data.delivery);
+        let stored_delivery = existing_data.as_ref().and_then(|data| data.delivery);
         let delivery = backend::DeliveryState::max_opt(msg.delivery, stored_delivery);
         // The flag word is floored by the stored word the same
         // way. The bits are user state the archive holds (a
@@ -195,12 +196,9 @@ impl Store {
         let flags = flags | stored_flags;
         let mut poll_ballots: Vec<(String, Vec<usize>)> = msg.poll_ballots.clone();
         let existing_poll = if matches!(stored_kind, Some(backend::LiveMessageKind::Poll { .. })) {
-            match &existing_text {
-                Some(text) => Some(parse_existing(text)?).filter(|data| {
-                    matches!(data.kind, Some(backend::LiveMessageKind::Poll { .. }))
-                }),
-                None => None,
-            }
+            existing_data
+                .as_ref()
+                .filter(|data| matches!(data.kind, Some(backend::LiveMessageKind::Poll { .. })))
         } else {
             None
         };
@@ -228,12 +226,9 @@ impl Store {
         let mut event_ballots: Vec<(String, backend::EventRsvp)> = msg.event_ballots.clone();
         let existing_event = if matches!(stored_kind, Some(backend::LiveMessageKind::Event { .. }))
         {
-            match &existing_text {
-                Some(text) => Some(parse_existing(text)?).filter(|data| {
-                    matches!(data.kind, Some(backend::LiveMessageKind::Event { .. }))
-                }),
-                None => None,
-            }
+            existing_data
+                .as_ref()
+                .filter(|data| matches!(data.kind, Some(backend::LiveMessageKind::Event { .. })))
         } else {
             None
         };
@@ -266,7 +261,7 @@ impl Store {
         // survives a rewrite that states none; a rewrite that
         // states one (a channel aggregate) wins, and my own
         // reaction falls back to the stored one the same way.
-        let stored_reactions = Self::read_message_data(conn, &msg.chat_jid, &msg.id).ok().flatten();
+        let stored_reactions = &existing_data;
         let reactions = if msg.reactions.is_empty() {
             stored_reactions.as_ref().map(|data| data.reactions.clone()).unwrap_or_default()
         } else {

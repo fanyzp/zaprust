@@ -4503,6 +4503,15 @@ pub(super) fn a_trim_during_a_deferred_flush_keeps_survivor_edits_fresh() {
             .any(|(_, m)| m.id == newest_mid),
         "control: the trim drained the memo's source"
     );
+    // The memo itself must already name the surviving newest
+    // filler here: the f248 upsert below would repair a stale
+    // memo on its own through the normal upsert preview path,
+    // so only this check catches a trim that never retargeted.
+    assert_eq!(
+        app.chatlist.preview_sources.get(&chat_id).map(|(ts, id, _)| (*ts, *id)),
+        Some((BASE_TS + 258, crate::live::message_id(CHAT_JID, "f248"))),
+        "the trim retargeted the preview memo to the surviving newest filler"
+    );
     app.finish_event_batch();
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "f248",

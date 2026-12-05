@@ -1171,8 +1171,10 @@ impl crate::state::App {
                     // failure was unconfirmed, and this upsert is
                     // the confirmation, so the upsert takes its
                     // slot instead of filing a second row.
+                    // Comment parentage must match too, or a body match retires the wrong send.
                     (m.delivery == Some(Delivery::Sending)
                         || (Some(m.id) == failed_bound_id && m.delivery == Some(Delivery::Failed)))
+                        && m.comment_parent == converted.comment_parent
                         && (m.body == live.body
                             || (!matches!(converted.kind, MessageKind::Text)
                                 && std::mem::discriminant(&m.kind)
@@ -2679,6 +2681,76 @@ mod reaction_tests {
         let comment_row =
             mirror.iter().find(|row| row.1.id == message_id(GROUP_JID, "assigned-c1")).unwrap();
         assert_eq!(comment_row.1.delivery, Some(Delivery::Sent));
+    }
+
+    /// An own-message upsert retires a pending echo only
+    /// when the comment parentage matches: a comment
+    /// upsert arriving before its acknowledgment must not
+    /// retire a plain echo of the same body, and a plain
+    /// upsert must not retire a comment echo (CodeRabbit
+    /// #127 architecture: upsert can replace a Sending echo
+    /// by body alone, without comparing comment parents).
+    /// A comment upsert with the matching parent still
+    /// retires its own echo.
+    #[test]
+    fn upsert_retires_only_the_echo_with_matching_comment_parentage() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let chat_id = jid_id(GROUP_JID);
+        app.chatlist.selected_chat = chat_id;
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
+        let parent_app_id = message_id(GROUP_JID, "post-1");
+        let plain_app_id = message_id(GROUP_JID, "minted-t1");
+        let mut plain_echo = Message::mine(plain_app_id, "same body", "\u{2026}");
+        plain_echo.delivery = Some(Delivery::Sending);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, plain_echo, None);
+        app.session.protocol_ids.insert(plain_app_id, "minted-t1".to_owned());
+
+        // The comment's own upsert lands first, same body:
+        // the plain echo is a different send and stays.
+        let mut comment_upsert =
+            LiveMessage::text("assigned-c1", GROUP_JID, None, "same body", 1_700_000_001, true);
+        comment_upsert.comment_parent_id = Some("post-1".to_owned());
+        app.apply_message_upsert(&comment_upsert);
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        assert_eq!(mirror.len(), 2, "the comment filed beside the plain echo: {mirror:?}");
+        let plain_row = mirror.iter().find(|row| row.1.id == plain_app_id).unwrap();
+        assert_eq!(plain_row.1.delivery, Some(Delivery::Sending), "the plain echo was retired");
+        let comment_row =
+            mirror.iter().find(|row| row.1.id == message_id(GROUP_JID, "assigned-c1")).unwrap();
+        assert_eq!(comment_row.1.comment_parent, Some(parent_app_id));
+
+        // And the mirror image: a plain upsert of the same
+        // body must not retire a pending comment echo.
+        let comment_app_id = message_id(GROUP_JID, "minted-c2");
+        let mut comment_echo = Message::mine(comment_app_id, "same body", "\u{2026}");
+        comment_echo.delivery = Some(Delivery::Sending);
+        comment_echo.comment_parent = Some(parent_app_id);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_002, comment_echo, None);
+        app.session.protocol_ids.insert(comment_app_id, "minted-c2".to_owned());
+        let plain_upsert =
+            LiveMessage::text("assigned-t1", GROUP_JID, None, "same body", 1_700_000_003, true);
+        app.apply_message_upsert(&plain_upsert);
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        let comment_echo_row = mirror.iter().find(|row| row.1.id == comment_app_id).unwrap();
+        assert_eq!(
+            comment_echo_row.1.delivery,
+            Some(Delivery::Sending),
+            "the comment echo was retired by a plain upsert"
+        );
+
+        // The matching comment upsert still retires it.
+        let mut own_upsert =
+            LiveMessage::text("assigned-c2", GROUP_JID, None, "same body", 1_700_000_004, true);
+        own_upsert.comment_parent_id = Some("post-1".to_owned());
+        app.apply_message_upsert(&own_upsert);
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        assert!(
+            mirror.iter().all(|row| row.1.id != comment_app_id),
+            "the matching comment upsert retires its echo"
+        );
+        let own_row =
+            mirror.iter().find(|row| row.1.id == message_id(GROUP_JID, "assigned-c2")).unwrap();
+        assert_eq!(own_row.1.comment_parent, Some(parent_app_id));
     }
 
     /// A failed comment resends through the comment send path

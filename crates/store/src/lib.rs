@@ -1008,6 +1008,23 @@ mod tests {
     }
 
     #[test]
+    fn rekey_message_advances_the_content_revision_only_when_it_changes_a_row() {
+        let store = Store::open_in_memory().unwrap();
+        let chat = &scripted_chats()[0];
+        store.upsert_chat(chat).unwrap();
+        let pending =
+            LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
+        store.upsert_message(&pending, 0).unwrap();
+        let before = store.revision();
+        assert!(store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
+        assert_eq!(store.revision(), before + 1, "a successful rekey is a content change");
+        // No-ops (missing source, identical IDs) advance nothing.
+        assert!(!store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
+        assert!(!store.rekey_message(&chat.jid, "assigned-1", "assigned-1").unwrap());
+        assert_eq!(store.revision(), before + 1);
+    }
+
+    #[test]
     fn rekey_message_drops_the_minted_row_when_the_assigned_row_exists() {
         let store = Store::open_in_memory().unwrap();
         let chat = &scripted_chats()[0];

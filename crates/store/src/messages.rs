@@ -1358,6 +1358,12 @@ impl Store {
         };
         if changed > 0 {
             self.note_write_commit();
+            // The row's identity is content: a search or reload
+            // keyed on the old ID no longer finds it, and the
+            // duplicate-drop removes a row outright, so a
+            // successful rekey advances the content revision
+            // like the other renames do.
+            self.note_revision();
             return Ok(true);
         }
         Ok(false)

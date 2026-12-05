@@ -2852,7 +2852,7 @@ mod tests {
             username: String::new(),
             chat_id: None,
             jid: String::new(),
-        about: String::new(),
+            about: String::new(),
         };
         assert_eq!(
             app.new_chat_contact_photo(&ctx, &mom),
@@ -2866,7 +2866,7 @@ mod tests {
             username: String::new(),
             chat_id: None,
             jid: String::new(),
-        about: String::new(),
+            about: String::new(),
         };
         assert_eq!(app.new_chat_contact_photo(&ctx, &stranger), None);
         let no_number = crate::state::NewChatContact {
@@ -2875,7 +2875,7 @@ mod tests {
             username: String::new(),
             chat_id: None,
             jid: String::new(),
-        about: String::new(),
+            about: String::new(),
         };
         assert_eq!(app.new_chat_contact_photo(&ctx, &no_number), None);
     }

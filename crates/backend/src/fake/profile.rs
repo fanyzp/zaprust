@@ -68,10 +68,7 @@ pub(super) fn try_handle_profile(
             ctx.privacy_state.insert(category, "contact_blacklist".to_owned());
             ctx.events.emit(BackendEvent::PrivacyState(ctx.privacy_state.clone()));
         }
-        BackendCommand::ResyncAppState => {
-            let failed = take_failure(&mut ctx.fail_next, "ResyncAppState");
-            resync::emit_resync_result(&ctx.events, &ctx.command_log, failed);
-        }
+        BackendCommand::ResyncAppState => resync::emit_resync_result(&ctx.events, &ctx.command_log, take_failure(&mut ctx.fail_next, "ResyncAppState")),
         BackendCommand::FetchOwnProfile => {
             ctx.events.emit(BackendEvent::OwnProfile(ctx.own_profile_state.clone()));
         }
@@ -92,8 +89,7 @@ pub(super) fn try_handle_profile(
                 }
             }
             // Mirrors the real backend (and the library behind it): an empty name is refused before
-            // anything is applied, the failure is reported, and the unchanged profile is re-emitted so
-            // the UI reconciles with what was kept.
+            // anything is applied, the failure is reported, and the unchanged profile is re-emitted so the UI reconciles with what was kept.
             if name.as_deref().is_some_and(|n| n.trim().is_empty()) {
                 ctx.events.emit(BackendEvent::OwnProfileSaveFailed {
                     message: "Profile change failed: the name cannot be empty.".to_owned(),

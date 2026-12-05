@@ -603,6 +603,128 @@ fn see_all_pill_opens_the_full_favorites_list() {
     );
 }
 
+/// Drives the portrait Calls panel for a few frames and
+/// returns the last frame's shapes, at the phone width the
+/// portrait slice is built for.
+fn drive_calls_panel_portrait(
+    app: &mut App,
+    ctx: &eframe::egui::Context,
+) -> Vec<eframe::egui::epaint::ClippedShape> {
+    let mut time = 0.0f64;
+    let mut shapes = Vec::new();
+    for _ in 0..3 {
+        time += 0.05;
+        let input = eframe::egui::RawInput {
+            screen_rect: Some(eframe::egui::Rect::from_min_size(
+                eframe::egui::Pos2::ZERO,
+                eframe::egui::Vec2::new(450.0, 800.0),
+            )),
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = eframe::egui::Ui::new(
+                ctx.clone(),
+                eframe::egui::Id::unique("calls_portrait_test_root"),
+                eframe::egui::UiBuilder::new().max_rect(eframe::egui::Rect::from_min_size(
+                    eframe::egui::Pos2::ZERO,
+                    eframe::egui::Vec2::new(450.0, 800.0),
+                )),
+            );
+            app.draw_calls_panel(&mut root);
+        });
+        out.textures_delta.clear();
+        shapes = out.shapes;
+    }
+    shapes
+}
+
+/// Whether any painted text in the frame reads `label`.
+fn frame_carries_text(shapes: &[eframe::egui::epaint::ClippedShape], label: &str) -> bool {
+    shapes.iter().any(|clipped| match &clipped.shape {
+        eframe::egui::Shape::Text(text) => text.galley.job.text == label,
+        _ => false,
+    })
+}
+
+/// Whether any painted text in the frame starts with `prefix`:
+/// the shared favorite row ellipsizes long names at phone
+/// width, so the row is proven by its visible start.
+fn frame_carries_text_prefix(shapes: &[eframe::egui::epaint::ClippedShape], prefix: &str) -> bool {
+    shapes.iter().any(|clipped| match &clipped.shape {
+        eframe::egui::Shape::Text(text) => text.galley.job.text.starts_with(prefix),
+        _ => false,
+    })
+}
+
+/// CodeRabbit PR #232: the portrait Favorites section sat
+/// inside Recent's non-empty branch, so an empty call log
+/// hid it entirely. The section is built from the roster,
+/// never from the log, so it renders above the empty state.
+#[test]
+fn portrait_favorites_render_when_the_call_log_is_empty() {
+    let ctx = eframe::egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(Args::parse(), &ctx);
+    app.session.live = None;
+    app.session.live_mode = false;
+    app.shell.portrait = true;
+    app.chatlist.chats = core::model::demo_chats();
+    app.calls.entries = Vec::new();
+    let shapes = drive_calls_panel_portrait(&mut app, &ctx);
+    assert!(
+        frame_carries_text(&shapes, "Favorites"),
+        "the section header paints over an empty log"
+    );
+    assert!(frame_carries_text(&shapes, "See all"), "the See all pill paints over an empty log");
+    assert!(
+        frame_carries_text_prefix(&shapes, "Lake House"),
+        "the favorite row paints over an empty log"
+    );
+}
+
+/// The same hole through search: a query that matches a
+/// favorite but no log row hid the section behind the
+/// "no match" empty state.
+#[test]
+fn portrait_favorites_render_when_search_matches_no_recent_row() {
+    let ctx = eframe::egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(Args::parse(), &ctx);
+    app.session.live = None;
+    app.session.live_mode = false;
+    app.shell.portrait = true;
+    app.chatlist.chats = core::model::demo_chats();
+    app.calls.entries = vec![entry(11, 4, CallDirection::Incoming, false, 300)];
+    app.calls.search = "lake".to_owned();
+    let shapes = drive_calls_panel_portrait(&mut app, &ctx);
+    assert!(
+        frame_carries_text(&shapes, "Favorites"),
+        "the section header paints when search matches no log row"
+    );
+    assert!(
+        frame_carries_text(&shapes, "See all"),
+        "the See all pill paints when search matches no log row"
+    );
+}
+
+/// The Missed filter still hides the section: it filters
+/// the call log, and the section is not part of the log.
+#[test]
+fn portrait_missed_filter_still_hides_the_favorites_section() {
+    let ctx = eframe::egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(Args::parse(), &ctx);
+    app.session.live = None;
+    app.session.live_mode = false;
+    app.shell.portrait = true;
+    app.chatlist.chats = core::model::demo_chats();
+    app.calls.entries = Vec::new();
+    app.calls.missed_only = true;
+    let shapes = drive_calls_panel_portrait(&mut app, &ctx);
+    assert!(!frame_carries_text(&shapes, "Favorites"), "the Missed filter hides the section");
+}
+
 /// The dial sheet's Call action runs the entered number
 /// through the existing contact lookup: exactly one
 /// LookupContact leaves, carrying the number as typed, and

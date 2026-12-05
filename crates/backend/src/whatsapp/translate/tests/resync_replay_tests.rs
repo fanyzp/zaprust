@@ -1,4 +1,4 @@
-use super::{event_from_full_sync, translate_event};
+use super::{event_from_full_sync, is_manual_resync_replay, translate_event};
 use crate::{BackendEvent, EventSink};
 use whatsapp_rust::wacore::types::events::{
     ClearChatUpdate, DeleteChatUpdate, DeleteMessageForMeUpdate, Event,
@@ -173,5 +173,87 @@ fn replay_provenance_comes_from_each_event_not_the_flag() {
     assert!(
         !event_from_full_sync(&delete_for_me_event_with_sync(false)),
         "live delete-for-me reads false"
+    );
+}
+
+/// Only a manual resync replay is tagged: the discriminator
+/// needs the event's own provenance AND a resync run the user
+/// asked for. A replayed record outside any run is an
+/// automatic full sync (the initial bootstrap, a snapshot
+/// recovery), and a live record during a run is a live
+/// mutation: neither may be suppressed, so both read false.
+#[test]
+fn only_a_manual_resync_replay_is_tagged() {
+    for event in [delete_event(), clear_event(), delete_for_me_event()] {
+        assert!(
+            is_manual_resync_replay(&event, true),
+            "a replayed record during a resync run is a manual replay"
+        );
+        assert!(
+            !is_manual_resync_replay(&event, false),
+            "a replayed record outside a resync run is automatic, not manual"
+        );
+    }
+    for event in [
+        delete_event_with_sync(false),
+        clear_event_with_sync(false),
+        delete_for_me_event_with_sync(false),
+    ] {
+        assert!(
+            !is_manual_resync_replay(&event, true),
+            "a live record during a resync run is live, not a replay"
+        );
+        assert!(
+            !is_manual_resync_replay(&event, false),
+            "a live record outside a resync run is live, not a replay"
+        );
+    }
+}
+
+/// An automatic full-sync replay reaches the app untagged:
+/// the server deletions it carries still apply, so a first
+/// connect (or a snapshot recovery) cannot leave chats the
+/// server deleted sitting in the archive.
+#[test]
+fn an_automatic_full_sync_replay_is_untagged_at_the_seam() {
+    let (sink, rx) = sink();
+    let event = delete_event();
+    translate_event(
+        &event,
+        &sink,
+        &[],
+        &mut super::IdentityBook::default(),
+        is_manual_resync_replay(&event, false),
+    );
+    assert!(
+        matches!(rx.try_recv(), Ok(BackendEvent::ChatDeleted { from_snapshot_replay: false, .. })),
+        "an automatic replay delete is untagged"
+    );
+    let event = clear_event();
+    translate_event(
+        &event,
+        &sink,
+        &[],
+        &mut super::IdentityBook::default(),
+        is_manual_resync_replay(&event, false),
+    );
+    assert!(
+        matches!(rx.try_recv(), Ok(BackendEvent::ChatCleared { from_snapshot_replay: false, .. })),
+        "an automatic replay clear is untagged"
+    );
+    let event = delete_for_me_event();
+    translate_event(
+        &event,
+        &sink,
+        &[],
+        &mut super::IdentityBook::default(),
+        is_manual_resync_replay(&event, false),
+    );
+    assert!(
+        matches!(
+            rx.try_recv(),
+            Ok(BackendEvent::MessageDeletedForMe { from_snapshot_replay: false, .. })
+        ),
+        "an automatic replay delete-for-me is untagged"
     );
 }

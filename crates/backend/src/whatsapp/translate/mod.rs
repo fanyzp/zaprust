@@ -69,11 +69,12 @@ pub(super) fn pairing_error_message(
 
 /// Replay provenance for one library event, read from the
 /// event itself: a record a full sync replayed carries
-/// `from_full_sync`, a live mutation does not. The session
-/// passes this value to [`translate_event`] instead of the
-/// resync flag, so a replayed record stays tagged after
-/// the flag clears and a live record keeps normal handling
-/// while a resync runs.
+/// `from_full_sync`, a live mutation does not. Half of the
+/// manual-resync test (see [`is_manual_resync_replay`]):
+/// on its own it cannot tell the user-triggered repair
+/// from the library's automatic full syncs, which set the
+/// same flag for the initial bootstrap and for snapshot
+/// recoveries.
 pub(super) fn event_from_full_sync(event: &Event) -> bool {
     match event {
         Event::DeleteChatUpdate(update) => update.from_full_sync,
@@ -81,6 +82,26 @@ pub(super) fn event_from_full_sync(event: &Event) -> bool {
         Event::DeleteMessageForMeUpdate(update) => update.from_full_sync,
         _ => false,
     }
+}
+
+/// Whether one library event is a deletion replayed by the
+/// user-triggered resync repair, and so must be suppressed
+/// instead of applied: both halves have to hold. The event's
+/// own `from_full_sync` says it came from a full-sync replay,
+/// but the library also sets that flag for the automatic
+/// initial full sync and for snapshot recoveries, whose
+/// server deletions the app must still apply; `resync_running`
+/// says a repair run the user asked for is in flight, read by
+/// the session at the moment the event reaches its callback.
+/// A live record during a resync reads false on the first
+/// half, an automatic replay outside a resync reads false
+/// on the second, so neither is ever suppressed. An
+/// automatic replay that arrives while a repair run is in
+/// flight reads true on both halves; that overlap is a
+/// short window after connect, and provenance alone
+/// suppressed every automatic replay always.
+pub(super) fn is_manual_resync_replay(event: &Event, resync_running: bool) -> bool {
+    event_from_full_sync(event) && resync_running
 }
 
 pub(super) fn translate_event(

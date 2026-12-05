@@ -32,7 +32,7 @@ use crate::{BackendCommand, BackendConfig, BackendEvent, EventSink};
 use super::calls::{handle_call_event, CallActive, CallIncoming, CallJoining};
 
 use super::translate::{
-    event_from_full_sync, privacy_map, translate_event, translate_message, translate_special,
+    is_manual_resync_replay, privacy_map, translate_event, translate_message, translate_special,
     translate_status,
 };
 
@@ -172,16 +172,25 @@ pub(super) struct SessionCtx<'a> {
     /// Whether outgoing texts get a generated link preview.
     pub(super) link_previews_enabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// A user-triggered app-state resync is running: claimed
-    /// by the dispatch arm, released when the run ends. It is
-    /// only the overlap guard: replay provenance comes from
-    /// each event's own `from_full_sync` (see
-    /// `translate::event_from_full_sync`), never from this flag.
+    /// by the dispatch arm, released when the run ends. One
+    /// half of the manual-resync test: the session reads it
+    /// at the moment an event reaches its callback and ANDs
+    /// it with the event's own `from_full_sync` (see
+    /// `translate::is_manual_resync_replay`), so an automatic
+    /// full sync replaying while no repair runs is never
+    /// suppressed. It is still the overlap guard too.
     pub(super) app_state_resyncing: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// How many library events the session's event callback
     /// has finished translating: the resync run's delivery
     /// barrier reads it to tell a drained mailbox from one
     /// still holding replay events.
     pub(super) events_translated: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// How many library events the session's event callback
+    /// is translating right now: the resync run's delivery
+    /// barrier reads it to tell a callback still running
+    /// from a drained mailbox (see
+    /// `app_state_resync::EventsInFlight`).
+    pub(super) events_in_flight: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// Privacy exception lists this session has set, per category.
     pub(super) privacy_exception_state:
         &'a mut std::collections::HashMap<String, (String, Vec<String>)>,
@@ -405,6 +414,13 @@ pub(super) async fn run_async(
     // barrier reads (see SessionCtx).
     let events_translated = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let events_translated_events = events_translated.clone();
+    // The in-flight callback count the resync run's delivery
+    // barrier reads (see SessionCtx).
+    let events_in_flight = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let events_in_flight_events = events_in_flight.clone();
+    // The resync overlap guard, read at callback entry (see
+    // SessionCtx): the events closure gets its own clone.
+    let app_state_resyncing_events = app_state_resyncing.clone();
     let link_previews_events = link_previews_enabled.clone();
 
     let bot = match Bot::builder()
@@ -868,9 +884,22 @@ pub(super) async fn run_async(
             let restriction_checks = restriction_checks_events.clone();
             let link_previews_enabled = link_previews_events.clone();
             let events_translated = events_translated_events.clone();
+            let events_in_flight = events_in_flight_events.clone();
+            let app_state_resyncing = app_state_resyncing_events.clone();
             #[cfg(feature = "calls")]
             let incoming_slot = call_incoming_events.clone();
             async move {
+                // The delivery barrier's unfinished-dispatched
+                // signal: this callback counts as in flight
+                // until it returns, however long it blocks
+                // inside (see `app_state_resync::EventsInFlight`).
+                let _in_flight = super::app_state_resync::EventsInFlight::track(&events_in_flight);
+                // The resync run in flight at the moment this
+                // event reached the callback: read here, before
+                // translation, so the AND with the event's own
+                // provenance attributes it to the run it
+                // arrived in (see `translate::is_manual_resync_replay`).
+                let resync_running = app_state_resyncing.load(std::sync::atomic::Ordering::SeqCst);
                 favorites.record_event(&event);
                 #[cfg(feature = "calls")]
                 handle_call_event(&event, &incoming_slot, &sink);
@@ -920,7 +949,7 @@ pub(super) async fn run_async(
                         &sink,
                         &own_jids,
                         &mut book,
-                        event_from_full_sync(&event),
+                        is_manual_resync_replay(&event, resync_running),
                     )
                 };
                 // A restriction-shaped nack is the one send
@@ -1192,6 +1221,7 @@ pub(super) async fn run_async(
             link_previews_enabled: link_previews_enabled.clone(),
             app_state_resyncing: app_state_resyncing.clone(),
             events_translated: events_translated.clone(),
+            events_in_flight: events_in_flight.clone(),
             privacy_exception_state: &mut privacy_exception_state,
             watched_channels: &mut watched_channels,
             pending_history: pending_history_commands.clone(),

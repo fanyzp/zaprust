@@ -59,12 +59,44 @@ pub(super) fn app_state_resync_outcome(
     }
 }
 
+/// One event callback in flight: created when the session's
+/// event callback starts on an event, dropped when it returns,
+/// so the delivery barrier can tell a callback still running
+/// from a drained mailbox. The count is the barrier's
+/// unfinished-dispatched signal: a still callback-return
+/// count means nothing while one is above zero, because a
+/// slow callback, and a callback blocked on the bounded app
+/// event channel (`EventSink::emit` blocks while the channel
+/// is full), has not returned and need not have registered
+/// a library drop. The guard drops on every exit of the
+/// callback, including a panic, so a dead callback cannot
+/// hold the barrier past its timeout.
+pub(super) struct EventsInFlight(std::sync::Arc<std::sync::atomic::AtomicU64>);
+
+impl EventsInFlight {
+    pub(super) fn track(counter: &std::sync::Arc<std::sync::atomic::AtomicU64>) -> Self {
+        counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Self(counter.clone())
+    }
+}
+
+impl Drop for EventsInFlight {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// How the replay-delivery barrier polls the session's
 /// event-callback count: a quiet window of five polls at
-/// 100 ms means the library's mailbox has drained (its
-/// worker picks up a queued event at once, so a still
-/// count cannot hide one), and ten seconds bounds a run
-/// whose callback is stuck behind a stalled app.
+/// 100 ms means the library's mailbox has drained, but a
+/// still count alone proves nothing while a callback is
+/// still running, so the barrier also requires the
+/// in-flight count to read zero. Ten seconds bounds a run
+/// whose callback never returns. `on_observe` reports
+/// each polled count to the caller; production passes
+/// `None`, tests drive a producer from it so the
+/// increment sequence is coordinated with the barrier's
+/// own observations instead of with wall-clock sleeps.
 const REPLAY_DELIVERY_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 const REPLAY_DELIVERY_QUIET_POLLS: u32 = 5;
 const REPLAY_DELIVERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -73,17 +105,31 @@ const REPLAY_DELIVERY_TIMEOUT: std::time::Duration = std::time::Duration::from_s
 /// through the session's event callback: `translated` is
 /// the count the callback bumps when it returns, and the
 /// wait ends once that count has not moved for
-/// `quiet_polls` polls. A drop the client's counter
-/// records past `dropped_before` fails at once, and a
-/// count that never stills fails on the timeout: both are
-/// a repair that must not read as a success.
+/// `quiet_polls` polls with no callback in flight.
+/// `in_flight` is the count the callback bumps when it
+/// starts and drops when it returns, so a slow callback
+/// and a callback blocked on the app event channel both
+/// hold the wait instead of reading as a drained queue.
+/// A drop the client's counter records past
+/// `dropped_before` fails at once, and a count that never
+/// stills, or a callback that never returns, fails on the
+/// timeout: all three are a repair that must not read as
+/// a success.
+/// The eight inputs are the barrier's whole contract
+/// (counter pair, drop check, wait triple, observation
+/// hook); bundling them would hide what each call site
+/// passes, so the lint is allowed here, as elsewhere
+/// in the tree for functions with many real parameters.
+#[allow(clippy::too_many_arguments)]
 async fn await_replay_delivery(
     translated: &std::sync::atomic::AtomicU64,
+    in_flight: &std::sync::atomic::AtomicU64,
     dropped_before: u64,
     dropped_now: &(dyn Fn() -> u64 + Send + Sync),
     quiet_polls: u32,
     poll: std::time::Duration,
     timeout: std::time::Duration,
+    on_observe: Option<&(dyn Fn(u64) + Send + Sync)>,
 ) -> Result<(), &'static str> {
     use std::sync::atomic::Ordering::SeqCst;
     let start = std::time::Instant::now();
@@ -94,7 +140,16 @@ async fn await_replay_delivery(
             return Err("lost");
         }
         let now = translated.load(SeqCst);
-        if now == last {
+        if let Some(observe) = on_observe {
+            observe(now);
+        }
+        if in_flight.load(SeqCst) > 0 {
+            // A callback is still running: the count cannot
+            // be trusted as still, however long it has not
+            // moved, so the quiet run restarts from here.
+            last = now;
+            quiet = 0;
+        } else if now == last {
             quiet += 1;
         } else {
             last = now;
@@ -129,9 +184,10 @@ async fn await_replay_delivery(
 /// returns once replay mutations are dispatched to its event
 /// bus, not once the handlers ran, and a full bus mailbox
 /// drops events, so the run waits for the session's event
-/// callback to go quiet and checks the client's
-/// dropped-event count, reporting failure instead of success
-/// when replay delivery was lost or cannot be confirmed.
+/// callback to go quiet with none in flight and checks the
+/// client's dropped-event count, reporting failure instead
+/// of success when replay delivery was lost or cannot be
+/// confirmed.
 /// `running` is the caller's
 /// overlap guard, already claimed; it is released when the run
 /// ends, whatever the outcome.
@@ -140,6 +196,7 @@ async fn run_app_state_resync(
     events: crate::EventSink,
     running: std::sync::Arc<std::sync::atomic::AtomicBool>,
     translated: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    in_flight: std::sync::Arc<std::sync::atomic::AtomicU64>,
 ) {
     let dropped_before = client.stats().events_dropped;
     let result = client
@@ -149,11 +206,13 @@ async fn run_app_state_resync(
         Ok(report) => match app_state_resync_outcome(&report) {
             Ok(()) => match await_replay_delivery(
                 &translated,
+                &in_flight,
                 dropped_before,
                 &|| client.stats().events_dropped,
                 REPLAY_DELIVERY_QUIET_POLLS,
                 REPLAY_DELIVERY_POLL,
                 REPLAY_DELIVERY_TIMEOUT,
+                None,
             )
             .await
             {
@@ -186,6 +245,7 @@ pub(super) fn dispatch_resync(
     events: &crate::EventSink,
     running: &std::sync::Arc<std::sync::atomic::AtomicBool>,
     translated: &std::sync::Arc<std::sync::atomic::AtomicU64>,
+    in_flight: &std::sync::Arc<std::sync::atomic::AtomicU64>,
 ) {
     if running
         .compare_exchange(
@@ -204,8 +264,9 @@ pub(super) fn dispatch_resync(
         let events = events.clone();
         let running = running.clone();
         let translated = translated.clone();
+        let in_flight = in_flight.clone();
         tokio::spawn(async move {
-            run_app_state_resync(client, events, running, translated).await;
+            run_app_state_resync(client, events, running, translated, in_flight).await;
         });
     }
 }
@@ -321,14 +382,17 @@ mod tests {
     fn replay_delivery_barrier_passes_when_the_callback_is_quiet() {
         run_test(async {
             let translated = std::sync::atomic::AtomicU64::new(7);
+            let in_flight = std::sync::atomic::AtomicU64::new(0);
             assert!(
                 await_replay_delivery(
                     &translated,
+                    &in_flight,
                     0,
                     &|| 0,
                     3,
                     std::time::Duration::from_millis(1),
                     std::time::Duration::from_secs(5),
+                    None,
                 )
                 .await
                 .is_ok(),
@@ -339,32 +403,47 @@ mod tests {
 
     /// The barrier waits out a moving count and passes
     /// once it stills: replay events landing late still
-    /// count as delivered before the success goes out.
+    /// count as delivered before the success goes out. The
+    /// producer's increments are driven by the barrier's own
+    /// observations: the hook bumps the count while it is
+    /// below 3, synchronously inside the barrier's poll, so
+    /// no wall-clock sleep orders the two tasks and the
+    /// increment sequence is fixed: 0, 1, 2, then still at 3.
     #[test]
     fn replay_delivery_barrier_waits_for_a_moving_count_to_still() {
         run_test(async {
-            let translated = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-            let moving = translated.clone();
-            tokio::spawn(async move {
-                for _ in 0..3 {
-                    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
-                    moving.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            use std::sync::atomic::Ordering::SeqCst;
+            let translated = std::sync::atomic::AtomicU64::new(0);
+            let in_flight = std::sync::atomic::AtomicU64::new(0);
+            let observed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen = observed.clone();
+            let observe = |now: u64| {
+                seen.lock().expect("not poisoned").push(now);
+                if now < 3 {
+                    translated.fetch_add(1, SeqCst);
                 }
-            });
+            };
             assert!(
                 await_replay_delivery(
                     &translated,
+                    &in_flight,
                     0,
                     &|| 0,
                     3,
                     std::time::Duration::from_millis(1),
                     std::time::Duration::from_secs(5),
+                    Some(&observe),
                 )
                 .await
                 .is_ok(),
                 "the barrier waits for late deliveries"
             );
-            assert_eq!(translated.load(std::sync::atomic::Ordering::SeqCst), 3);
+            assert_eq!(translated.load(SeqCst), 3);
+            assert_eq!(
+                *observed.lock().expect("not poisoned"),
+                vec![0, 1, 2, 3, 3, 3, 3],
+                "the barrier saw every move before it went quiet"
+            );
         });
     }
 
@@ -374,14 +453,17 @@ mod tests {
     fn replay_delivery_barrier_fails_when_events_were_dropped() {
         run_test(async {
             let translated = std::sync::atomic::AtomicU64::new(0);
+            let in_flight = std::sync::atomic::AtomicU64::new(0);
             assert_eq!(
                 await_replay_delivery(
                     &translated,
+                    &in_flight,
                     0,
                     &|| 1,
                     3,
                     std::time::Duration::from_millis(1),
                     std::time::Duration::from_secs(5),
+                    None,
                 )
                 .await,
                 Err("lost"),
@@ -392,30 +474,111 @@ mod tests {
 
     /// A count that never stills times the barrier out
     /// instead of reporting success on an unconfirmed
-    /// delivery.
+    /// delivery. The hook bumps the count on every
+    /// observation, so it never stills by construction:
+    /// no spawned producer whose scheduling the test
+    /// would have to trust. Three quiet polls at 1 ms
+    /// would pass in ~3 ms if the count ever stilled, so
+    /// the timeout verdict proves it kept moving.
     #[test]
     fn replay_delivery_barrier_times_out_on_a_count_that_never_stills() {
         run_test(async {
-            let translated = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-            let moving = translated.clone();
-            tokio::spawn(async move {
-                loop {
-                    moving.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-                }
-            });
+            use std::sync::atomic::Ordering::SeqCst;
+            let translated = std::sync::atomic::AtomicU64::new(0);
+            let in_flight = std::sync::atomic::AtomicU64::new(0);
+            let observe = |_now: u64| {
+                translated.fetch_add(1, SeqCst);
+            };
             assert_eq!(
                 await_replay_delivery(
                     &translated,
+                    &in_flight,
                     0,
                     &|| 0,
-                    100,
+                    3,
                     std::time::Duration::from_millis(1),
                     std::time::Duration::from_millis(50),
+                    Some(&observe),
                 )
                 .await,
                 Err("unconfirmed"),
                 "an unconfirmed delivery is a failure"
+            );
+        });
+    }
+
+    /// The barrier waits for a callback still in flight
+    /// even though the return count has not moved: a slow
+    /// callback, and a callback blocked on the app event
+    /// channel, must hold the wait instead of reading as
+    /// a drained queue. The hook releases the callback on
+    /// the fifth observation, synchronously inside the
+    /// barrier's poll, so the release is ordered against
+    /// the quiet count: a barrier that ignored the
+    /// in-flight count would return after three
+    /// observations, this one needs seven.
+    #[test]
+    fn replay_delivery_barrier_waits_for_a_callback_still_in_flight() {
+        run_test(async {
+            use std::sync::atomic::Ordering::SeqCst;
+            let translated = std::sync::atomic::AtomicU64::new(0);
+            let in_flight = std::sync::atomic::AtomicU64::new(1);
+            let observed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen = observed.clone();
+            let polls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let count = polls.clone();
+            let observe = |now: u64| {
+                seen.lock().expect("not poisoned").push(now);
+                if count.fetch_add(1, SeqCst) + 1 == 5 {
+                    in_flight.store(0, SeqCst);
+                }
+            };
+            assert!(
+                await_replay_delivery(
+                    &translated,
+                    &in_flight,
+                    0,
+                    &|| 0,
+                    3,
+                    std::time::Duration::from_millis(1),
+                    std::time::Duration::from_secs(5),
+                    Some(&observe),
+                )
+                .await
+                .is_ok(),
+                "the barrier waits for the in-flight callback to return"
+            );
+            assert_eq!(
+                *observed.lock().expect("not poisoned"),
+                vec![0, 0, 0, 0, 0, 0, 0],
+                "the barrier polled past the release before it went quiet"
+            );
+            assert_eq!(in_flight.load(SeqCst), 0);
+        });
+    }
+
+    /// A callback that never returns times the barrier out
+    /// instead of reporting success: a stalled replay is
+    /// an unconfirmed delivery, not a completed refresh.
+    #[test]
+    fn replay_delivery_barrier_times_out_when_a_callback_stays_in_flight() {
+        run_test(async {
+            let translated = std::sync::atomic::AtomicU64::new(0);
+            let in_flight = std::sync::atomic::AtomicU64::new(1);
+            assert_eq!(
+                await_replay_delivery(
+                    &translated,
+                    &in_flight,
+                    0,
+                    &|| 0,
+                    3,
+                    std::time::Duration::from_millis(1),
+                    std::time::Duration::from_millis(50),
+                    None,
+                )
+                .await,
+                Err("unconfirmed"),
+                "a callback that never returns is an unconfirmed delivery"
             );
         });
     }

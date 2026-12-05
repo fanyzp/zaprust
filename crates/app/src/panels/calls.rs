@@ -939,18 +939,37 @@ impl App {
     /// and a call-back icon at the right edge. The new call
     /// action rides the tab's FAB (portrait.rs), the way the
     /// reference carries it, so the header holds no new call
-    /// button. The reference's circles row (call, schedule and
-    /// keypad actions, then the favorites) has no counterpart
-    /// here: the app has no call scheduling and no dialpad,
-    /// and a recents row in its place was an invention, so the
-    /// screen carries no circles row at all.
+    /// button. The reference's circles row mixes schedule and
+    /// keypad actions with the favorites: the schedule and
+    /// keypad actions have no counterpart here (the app has
+    /// no call scheduling and no dialpad, and a recents row
+    /// in their place was an invention), so the screen
+    /// carries no circles row; the favorites themselves ride
+    /// the shared Favorites section above Recent, the wide
+    /// panel's construction, instead of the circles.
     fn draw_calls_panel_portrait(&mut self, root: &mut egui::Ui) {
+        if favorites_all_open(root.ctx()) {
+            self.draw_calls_favorites_page(root);
+            return;
+        }
         let t = self.tokens();
-        let photo_ids: Vec<u64> =
+        // The Favorites section's chats, the wide panel's
+        // construction: the Missed filter hides the section
+        // (it filters the call log, and the section is not
+        // part of the log), and the panel search narrows it
+        // like it narrows the log.
+        let query = self.calls.search.trim().to_lowercase();
+        let favorites: Vec<Chat> = if self.calls.missed_only {
+            Vec::new()
+        } else {
+            favorite_chats(&self.chatlist.chats, &query).into_iter().cloned().collect()
+        };
+        let mut photo_ids: Vec<u64> =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
                 .iter()
                 .map(|e| e.chat_id)
                 .collect();
+        photo_ids.extend(favorites.iter().map(|c| c.id));
         let photos = self.call_photos(root.ctx(), &photo_ids);
         let source: &[CallEntry] =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries);
@@ -958,6 +977,7 @@ impl App {
         let nav_inset = self.nav_scroll_inset();
         let source_empty = source.is_empty();
         let mut open: Option<(u64, CallKind)> = None;
+        let mut fav_actions = calls_favorites::FavoriteActions::default();
         let mut new_call = false;
         let panel = self
             .list_panel(root)
@@ -1020,6 +1040,19 @@ impl App {
                 } else if rows.is_empty() {
                     crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.no_match"));
                 } else {
+                    // The Favorites section above Recent, the
+                    // same shared section the wide panel draws:
+                    // the portrait reference carries the
+                    // favorites at the top of the page, and
+                    // before this pass the portrait panel
+                    // omitted them entirely, so a favorite was
+                    // reachable in portrait only by leaving the
+                    // layout.
+                    if !favorites.is_empty() {
+                        let section = draw_favorites_section(ui, t, &favorites, &photos);
+                        fav_actions.absorb(section);
+                        ui.add_space(SP_3_5);
+                    }
                     // The section header, bold like the
                     // reference's "Terbaru".
                     ui.label(
@@ -1061,6 +1094,15 @@ impl App {
         }
         if let Some((id, kind)) = open {
             self.call_chat(id, kind);
+        }
+        if fav_actions.see_all {
+            set_favorites_all_open(root.ctx(), true);
+        }
+        if let Some(id) = fav_actions.open {
+            self.open_call_target(id);
+        }
+        if let Some((id, video)) = fav_actions.call {
+            self.call_chat_kind(id, video);
         }
         let ctx = root.ctx().clone();
         self.draw_call_picker(&ctx, panel.response.rect);

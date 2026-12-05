@@ -259,6 +259,11 @@ pub struct BackendChannels {
 /// start and, if the worker panics or its run returns an error, once
 /// more for the single restart.
 /// The returned channels stay valid across the restart.
+/// When every command sender is dropped the session ends: the
+/// run's command channel closes (the same end a `Shutdown`
+/// command produces), no restart follows, and the supervisor
+/// joins its helper threads before it exits, so a dropped
+/// backend returns all of its threads to the process.
 ///
 /// # Panics
 /// Panics only if the operating system refuses to spawn the worker
@@ -309,13 +314,20 @@ fn supervise<F>(
     type Shared =
         (Mutex<(VecDeque<BackendCommand>, Option<(u64, Sender<BackendCommand>)>)>, Condvar);
     let shared: Arc<Shared> = Arc::new((Mutex::new((VecDeque::new(), None)), Condvar::new()));
-    // Set when the supervisor gives up after the final crash: the
-    // pump and the drainer watch it and shut the shared queue down,
-    // so the outer command channel closes and later sends fail
-    // visibly instead of queueing into a queue nobody drains.
+    // Set when the supervisor stops for good (the final crash, or
+    // the session ending): the pump and the drainer watch it and
+    // shut the shared queue down, so the outer command channel
+    // closes and later sends fail visibly instead of queueing
+    // into a queue nobody drains.
     let queue_dead: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
+    // Set when every outer command sender is gone (the UI dropped
+    // its channels): the session is over by definition, so the
+    // current run's command channel is closed to end the run the
+    // same way a Shutdown command would, and no restart follows.
+    let ui_gone: Arc<AtomicBool> = Arc::new(AtomicBool::new(false));
     let pump_shared = shared.clone();
     let pump_dead = queue_dead.clone();
+    let pump_gone = ui_gone.clone();
     let pump =
         std::thread::Builder::new().name("whatsheaven-backend-pump".to_owned()).spawn(move || {
             // recv_timeout, not recv: the pump must notice the dead
@@ -343,16 +355,34 @@ fn supervise<F>(
                             break;
                         }
                     }
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                        // The UI dropped its channels: close the
+                        // current run's command channel (dropping
+                        // its sender ends the backend's command
+                        // receive exactly like a Shutdown), clear
+                        // the queue, and flag the state so the
+                        // supervisor ends the session instead of
+                        // restarting into a channel nobody holds.
+                        pump_gone.store(true, Ordering::SeqCst);
+                        let (m, cv) = &*pump_shared;
+                        let mut state = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        state.0.clear();
+                        state.1 = None;
+                        cv.notify_all();
+                        break;
+                    }
                 }
             }
         });
-    if pump.is_err() {
-        sink.emit(BackendEvent::Error {
-            message: "The connection could not start. Restart WhatsHeaven.".to_owned(),
-        });
-        return;
-    }
+    let pump = match pump {
+        Ok(handle) => handle,
+        Err(_) => {
+            sink.emit(BackendEvent::Error {
+                message: "The connection could not start. Restart WhatsHeaven.".to_owned(),
+            });
+            return;
+        }
+    };
 
     // ONE drainer for the supervisor's whole lifetime. It pops a
     // command only while a live run target is registered, and a
@@ -361,10 +391,11 @@ fn supervise<F>(
     // failure mode of the earlier per-attempt drainers).
     let drain_shared = shared.clone();
     let drain_dead = queue_dead.clone();
-    let _drainer =
+    let drain_gone = ui_gone.clone();
+    let drainer =
         std::thread::Builder::new().name("whatsheaven-backend-drain".to_owned()).spawn(move || {
             loop {
-                if drain_dead.load(Ordering::SeqCst) {
+                if drain_dead.load(Ordering::SeqCst) || drain_gone.load(Ordering::SeqCst) {
                     // The supervisor gave up; nothing will register a
                     // new run target, so stop instead of waiting on a
                     // queue that is being shut down.
@@ -374,7 +405,7 @@ fn supervise<F>(
                     let (m, cv) = &*drain_shared;
                     let mut state = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     loop {
-                        if drain_dead.load(Ordering::SeqCst) {
+                        if drain_dead.load(Ordering::SeqCst) || drain_gone.load(Ordering::SeqCst) {
                             return;
                         }
                         if let (true, Some((gen, tx))) = (!state.0.is_empty(), state.1.clone()) {
@@ -405,11 +436,27 @@ fn supervise<F>(
 
     for attempt in 1..=2u64 {
         let (run_tx, run_rx) = std::sync::mpsc::channel::<BackendCommand>();
+        if ui_gone.load(Ordering::SeqCst) {
+            // The UI went away before this attempt could start:
+            // never register a run nobody can command or stop.
+            break;
+        }
         {
             let (m, cv) = &*shared;
             let mut state = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             state.1 = Some((attempt, run_tx));
             cv.notify_all();
+        }
+        if ui_gone.load(Ordering::SeqCst) {
+            // The disconnect landed while this attempt registered:
+            // take the run sender back out so the new run's
+            // command channel closes and the run ends at once
+            // instead of parking on a channel nobody closes.
+            let (m, _cv) = &*shared;
+            let mut state = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.1.as_ref().is_some_and(|(g, _)| *g == attempt) {
+                state.1 = None;
+            }
         }
         let run_sink = sink.clone();
         let cfg = config.clone();
@@ -434,10 +481,18 @@ fn supervise<F>(
         // startup failure path). Both get the same restart-once,
         // then-give-up treatment below.
         let summary = match result {
-            Ok(Ok(())) => return,
+            Ok(Ok(())) => break,
             Ok(Err(reason)) => reason,
             Err(payload) => panic_summary(&payload),
         };
+        // The UI dropped its channels while this run was up (the
+        // run then ended because its command channel closed, or
+        // died on its own): nobody is listening any more, so a
+        // restart would run a session for no one. End the
+        // supervision here instead.
+        if ui_gone.load(Ordering::SeqCst) {
+            break;
+        }
         // Both summary sources are free text: a panic payload can
         // interpolate identifiers, and a startup reason is built
         // from store and filesystem errors that can carry the
@@ -470,8 +525,25 @@ fn supervise<F>(
                           Restart WhatsHeaven to reconnect."
                     .to_owned(),
             });
-            return;
+            break;
         }
+    }
+    // Every exit path lands here: the run ended cleanly, the UI
+    // went away, or the supervisor gave up. Stop the helper
+    // threads and join them, so a finished session returns all
+    // of its threads instead of leaving the pump and the drainer
+    // parked on a queue nobody will ever drain again.
+    queue_dead.store(true, Ordering::SeqCst);
+    {
+        let (m, cv) = &*shared;
+        let mut state = m.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.0.clear();
+        state.1 = None;
+        cv.notify_all();
+    }
+    let _ = pump.join();
+    if let Ok(drainer) = drainer {
+        let _ = drainer.join();
     }
 }
 
@@ -602,6 +674,66 @@ mod tests {
         std::fs::write(cfg.session_db_path(), b"device identity").expect("store file");
         assert!(stored_session_exists(&cfg), "a populated store file is a stored session");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Dropping a backend's channels must give the whole session
+    /// back: supervisor, pump, drainer and the fake's ticker all
+    /// exit, so a process that spawns and drops backends in a
+    /// loop (the app suite does this hundreds of times in one
+    /// test process) does not accumulate threads. The count is
+    /// read from /proc on Linux; elsewhere the cycle still runs
+    /// and only the assertion is skipped.
+    #[test]
+    fn dropped_channels_return_the_backends_threads() {
+        fn thread_count() -> Option<usize> {
+            let status = std::fs::read_to_string("/proc/self/status").ok()?;
+            status
+                .lines()
+                .find(|l| l.starts_with("Threads:"))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|v| v.parse().ok())
+        }
+        fn spawn_and_drop() {
+            let channels = spawn_backend(
+                || Box::new(FakeBackend::waiting()) as Box<dyn Backend>,
+                test_config(),
+                no_wake(),
+            );
+            drop(channels);
+        }
+        // Warm-up: the first spawn pays one-off process setup,
+        // and its teardown must settle before the baseline is
+        // taken.
+        spawn_and_drop();
+        std::thread::sleep(Duration::from_secs(1));
+        let Some(baseline) = thread_count() else {
+            // No /proc to measure with: run the cycle anyway so
+            // a hang or a panic in teardown still fails here.
+            for _ in 0..16 {
+                spawn_and_drop();
+            }
+            return;
+        };
+        for _ in 0..48 {
+            spawn_and_drop();
+        }
+        // Teardown is prompt but asynchronous (the helpers poll
+        // on a 50 ms tick, the fake's ticker on 250 ms): sample
+        // for a while and keep the lowest count, which also
+        // filters out sibling tests' transient threads.
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        let mut lowest = usize::MAX;
+        while std::time::Instant::now() < deadline {
+            lowest = lowest.min(thread_count().unwrap_or(usize::MAX));
+            if lowest <= baseline + 6 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(
+            lowest <= baseline + 6,
+            "dropped backends leaked threads: baseline {baseline}, lowest after drops {lowest}"
+        );
     }
 
     struct PanicOnceBackend {

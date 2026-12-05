@@ -59,6 +59,31 @@ fn offer_from(
     default.map(|default| (default.jid.to_string(), default.persona_id.clone()))
 }
 
+/// Records a connect-time directory fetch's offer in the
+/// session's offer book, returning the offered chat JID:
+/// an offer inserts (or replaces) its chat's persona; no
+/// offer clears the book, so a reconnect that loses the
+/// offer never leaves the previous connect's persona
+/// stamping sends to that chat. The book holds only the
+/// Meta AI offer (see [`meta_ai_offer`]), so clearing it
+/// on `None` removes nothing else.
+pub(super) fn record_offer(
+    personas: &BotPersonas,
+    offer: Option<(String, String)>,
+) -> Option<String> {
+    let mut book = personas.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    match offer {
+        Some((jid, persona)) => {
+            book.insert(jid.clone(), persona);
+            Some(jid)
+        }
+        None => {
+            book.clear();
+            None
+        }
+    }
+}
+
 /// The persona a send to `chat_jid` must carry, when the
 /// directory offered that chat as a bot.
 pub(super) fn persona_for(personas: &BotPersonas, chat_jid: &str) -> Option<String> {
@@ -118,6 +143,26 @@ mod tests {
     #[test]
     fn an_empty_directory_offers_nothing() {
         assert_eq!(offer_from(&[], None), None);
+    }
+
+    /// A reconnect whose directory names no bot clears the
+    /// previous connect's persona: the send path must not
+    /// keep stamping a persona the server no longer offers.
+    #[test]
+    fn a_reconnect_with_no_offer_clears_the_previous_persona() {
+        let personas = new_bot_personas();
+        let offered = record_offer(
+            &personas,
+            Some(("867051314767696@bot".to_owned(), "persona-1".to_owned())),
+        );
+        assert_eq!(offered.as_deref(), Some("867051314767696@bot"));
+        assert_eq!(persona_for(&personas, "867051314767696@bot").as_deref(), Some("persona-1"));
+        assert_eq!(record_offer(&personas, None), None);
+        assert_eq!(
+            persona_for(&personas, "867051314767696@bot"),
+            None,
+            "no offer leaves no persona to stamp"
+        );
     }
 
     #[test]

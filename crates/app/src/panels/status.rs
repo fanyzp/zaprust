@@ -756,6 +756,17 @@ impl App {
         action
     }
 
+    /// The cached poster texture for my newest status,
+    /// when one is already decoded: the card paints from
+    /// it without touching the entry's media bytes at all,
+    /// so a video post's whole file is never copied to
+    /// paint a poster that already exists.
+    fn my_status_cover_cached(&self) -> Option<egui::TextureHandle> {
+        let entry = self.panels.updates.mine.last()?;
+        let vid = crate::live::message_id(crate::live::STATUS_BROADCAST_JID, &entry.status.id);
+        self.media.textures.get(&vid).cloned()
+    }
+
     /// My own card in the portrait Status row: my newest
     /// status as the cover, my avatar near the top, and the
     /// My status label at the bottom. Returns whether the
@@ -766,16 +777,34 @@ impl App {
             Vec2::new(STATUS_CARD_W, STATUS_CARD_H),
             Sense::click(),
         );
-        let entry = self.panels.updates.mine.last().cloned();
-        let dark_cover = match &entry {
-            Some(entry) => self.status_card_cover(ui, entry, rect),
+        // The cached poster first: my newest status may
+        // carry a whole video file in `local_bytes`, and
+        // cloning the entry to paint the card copied that
+        // file on every frame even when the poster texture
+        // was already cached. On a hit the card paints from
+        // the texture alone; only a miss takes the cloned
+        // path, and the miss decodes (and caches) the
+        // thumbnail on the first frame, so the steady state
+        // copies nothing.
+        let dark_cover = match self.my_status_cover_cached() {
+            Some(tex) => {
+                paint_cover_image(ui, &tex, rect);
+                paint_card_scrim(&ui.painter(), rect);
+                true
+            }
             None => {
-                ui.painter().rect_filled(
-                    rect,
-                    CornerRadius::same(STATUS_CARD_RADIUS as u8),
-                    rgb(t.bg_panel_alt),
-                );
-                false
+                let entry = self.panels.updates.mine.last().cloned();
+                match &entry {
+                    Some(entry) => self.status_card_cover(ui, entry, rect),
+                    None => {
+                        ui.painter().rect_filled(
+                            rect,
+                            CornerRadius::same(STATUS_CARD_RADIUS as u8),
+                            rgb(t.bg_panel_alt),
+                        );
+                        false
+                    }
+                }
             }
         };
         let painter = ui.painter().with_clip_rect(rect);
@@ -927,12 +956,20 @@ impl App {
         if let Some(tex) = self.media.textures.get(&vid) {
             return Some(tex.clone());
         }
-        let bytes = entry
-            .local_bytes
-            .as_deref()
-            .or_else(|| status.photo_thumbnail.as_deref())
-            .or_else(|| status.video_thumbnail.as_deref());
-        if let Some(bytes) = bytes {
+        // Each candidate is tried in turn, stopping at the
+        // first that decodes: a video posted from this
+        // device carries its video bytes in `local_bytes`,
+        // which never decodes as a photo, so stopping at
+        // the first candidate left the card posterless
+        // even though the video thumbnail decodes fine.
+        // An empty candidate decodes nothing and is
+        // skipped without a wasted attempt.
+        let candidates = [
+            entry.local_bytes.as_deref(),
+            status.photo_thumbnail.as_deref(),
+            status.video_thumbnail.as_deref(),
+        ];
+        for bytes in candidates.into_iter().flatten().filter(|b| !b.is_empty()) {
             if let Some(tex) = crate::media::decode_photo(ui.ctx(), bytes) {
                 self.media.textures.insert(vid, tex.clone());
                 return Some(tex);
@@ -3680,6 +3717,120 @@ mod tests {
         assert!(
             !texts.iter().any(|x| x == "City News Daily"),
             "channels filter by the same field: {texts:?}"
+        );
+    }
+
+    /// One transparent pixel as a PNG: the smallest image
+    /// `decode_photo` accepts, standing in for a video
+    /// thumbnail in the cover tests.
+    const ONE_PIXEL_PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 252, 207, 192, 80,
+        15, 0, 4, 133, 1, 128, 132, 169, 140, 33, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+
+    /// A local video post's cover: its own bytes are video
+    /// and never decode as a photo, so the cover must fall
+    /// through to the video thumbnail instead of giving up
+    /// on the first candidate.
+    #[test]
+    fn cover_texture_falls_through_to_the_video_thumbnail() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        let mut video = status("v1", "me", "", "", 1_700_000_000, true);
+        video.kind = backend::LiveMessageKind::Media {
+            media: backend::MediaKind::Video,
+            caption: String::new(),
+            seconds: 4,
+            size_bytes: 1024,
+        };
+        video.video_thumbnail = Some(ONE_PIXEL_PNG.to_vec());
+        let entry = crate::state::StatusEntry {
+            status: video,
+            // An MP4 header: image bytes it is not, so the
+            // photo decode fails and the fall-through is
+            // what the test exercises.
+            local_bytes: Some(vec![0, 0, 0, 24, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm']),
+        };
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
+        let ui = egui::Ui::new(
+            ctx.clone(),
+            egui::Id::unique("cover_test_root"),
+            egui::UiBuilder::new().max_rect(screen),
+        );
+        assert!(
+            app.status_cover_texture(&ui, &entry).is_some(),
+            "the video thumbnail covers a local video whose own bytes never decode as a photo"
+        );
+    }
+
+    /// The first candidate still wins when it decodes: a
+    /// photo post's own bytes are the cover, and the
+    /// fall-through never runs.
+    #[test]
+    fn cover_texture_keeps_the_first_decodable_candidate() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        let mut photo = status("p1", "me", "", "", 1_700_000_000, true);
+        photo.kind = backend::LiveMessageKind::Media {
+            media: backend::MediaKind::Photo,
+            caption: String::new(),
+            seconds: 0,
+            size_bytes: 70,
+        };
+        photo.photo_thumbnail = Some(ONE_PIXEL_PNG.to_vec());
+        let entry =
+            crate::state::StatusEntry { status: photo, local_bytes: Some(ONE_PIXEL_PNG.to_vec()) };
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
+        let ui = egui::Ui::new(
+            ctx.clone(),
+            egui::Id::unique("cover_first_candidate_root"),
+            egui::UiBuilder::new().max_rect(screen),
+        );
+        assert!(
+            app.status_cover_texture(&ui, &entry).is_some(),
+            "a photo post still covers from its own bytes"
+        );
+    }
+
+    /// The My Status card reads a cached poster without
+    /// the entry: once the thumbnail is decoded, the
+    /// card's cover lookup needs no media bytes, so the
+    /// video file behind the post is never copied to
+    /// paint it.
+    #[test]
+    fn my_status_card_reads_the_cached_poster_without_the_entry() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        let mut video = status("v1", "me", "", "", 1_700_000_000, true);
+        video.kind = backend::LiveMessageKind::Media {
+            media: backend::MediaKind::Video,
+            caption: String::new(),
+            seconds: 4,
+            size_bytes: 1_000_000,
+        };
+        video.video_thumbnail = Some(ONE_PIXEL_PNG.to_vec());
+        let entry = crate::state::StatusEntry {
+            status: video,
+            // A megabyte of video bytes: the copy the old
+            // card made on every frame.
+            local_bytes: Some(vec![0u8; 1_000_000]),
+        };
+        app.panels.updates.mine.push(entry.clone());
+        assert!(app.my_status_cover_cached().is_none(), "no poster cached yet");
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
+        let ui = egui::Ui::new(
+            ctx.clone(),
+            egui::Id::unique("my_status_cached_root"),
+            egui::UiBuilder::new().max_rect(screen),
+        );
+        assert!(
+            app.status_cover_texture(&ui, &entry).is_some(),
+            "the first frame decodes the thumbnail"
+        );
+        assert!(
+            app.my_status_cover_cached().is_some(),
+            "once cached, the card needs no entry bytes"
         );
     }
 }

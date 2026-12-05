@@ -5082,6 +5082,32 @@ pub(super) fn starred_panel_rebuilds_when_an_unmirrored_star_is_unstarred() {
     );
 }
 
+/// Unstarring from the Starred panel reaches a star the
+/// loaded conversation never saw: the panel lists stars
+/// the archive holds, so the row's message is not in
+/// memory, and before the fix the unstar returned
+/// silently and the row stayed put.
+#[test]
+pub(super) fn starred_panel_unstar_removes_an_unmirrored_star() {
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    app.chatlist.selected_chat = 0;
+    let mid = seed_unmirrored_star(&mut app, &tx, &ctx);
+    {
+        let memo = app.starred_view();
+        assert!(
+            memo.entries.iter().any(|(_, _, m)| m.id == mid),
+            "the panel first shows the archived star"
+        );
+    }
+    app.media_hub_toggle_star(jid_id(CHAT_JID), mid);
+    assert_eq!(archived_flags(&app, "s1"), 0, "the unstar cleared the stored star");
+    let memo = app.starred_view();
+    assert!(
+        memo.entries.iter().all(|(_, _, m)| m.id != mid),
+        "the rebuilt panel no longer shows the unstarred message"
+    );
+}
+
 /// A delete-for-me on another
 /// device for a starred message outside the seed window.
 /// The adoption deletes the archive row, and the forgotten

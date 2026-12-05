@@ -2755,6 +2755,8 @@ impl App {
                 channel_follow_pending: std::collections::HashSet::new(),
                 channel_find_opened_at: None,
                 channel_found: None,
+                channel_found_query: None,
+                channel_lookup_submitted: None,
                 channel_panel_notice: None,
                 channel_create_open: false,
                 channel_create_name: String::new(),

@@ -232,6 +232,15 @@ pub(crate) struct PanelState {
     /// preview card in the Channels panel until it is followed
     /// or the form closes.
     pub(crate) channel_found: Option<backend::LiveChannel>,
+    /// The invite text the shown found card answers: the
+    /// card is the answer for this query only, so editing
+    /// the query hides it and a late answer for an older
+    /// query never restores it.
+    pub(crate) channel_found_query: Option<String>,
+    /// The invite text of the latest submitted lookup: an
+    /// answer counts only when it echoes this query, so a
+    /// response for a superseded lookup is ignored.
+    pub(crate) channel_lookup_submitted: Option<String>,
     /// The Channels panel's own inline message (a lookup or
     /// follow outcome the panel states in place, where the
     /// action was attempted, instead of a global banner).

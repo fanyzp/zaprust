@@ -179,7 +179,7 @@ fn utf8_len(first: u8) -> usize {
 /// Whether a body carries any math segment (outside fenced
 /// code, which renders raw): the gate for the whole math path.
 pub(crate) fn has_math(text: &str) -> bool {
-    let mut in_fence = false;
+    let mut in_fence = None;
     text.split('\n').any(|raw| {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         match markdown::block_line(line, &mut in_fence) {
@@ -198,6 +198,14 @@ pub(crate) fn has_math(text: &str) -> bool {
 /// point size and are drawn at the point size, so they stay
 /// crisp on hidpi and merely downsampled at 1x.
 const SUPER: f32 = 3.0;
+
+/// The longest side, in pixels, one formula may rasterize
+/// to (see [`render_math_uncached`]).
+const MAX_MATH_RASTER_PX: f32 = 4096.0;
+
+/// The most pixels, in total, one formula may rasterize to
+/// (a 2048 by 2048 texture: 16 MiB of RGBA).
+const MAX_MATH_RASTER_AREA_PX: f32 = 4_194_304.0;
 
 struct Rendered {
     /// The texture handle stays owned here (in the cache, and
@@ -303,6 +311,29 @@ fn render_math_uncached(
         let height = dim_pt(&boxed.height) * size;
         let depth = dim_pt(&boxed.depth) * size;
         if width <= 0.0 || height + depth <= 0.0 {
+            return None;
+        }
+        // The raster budget, in pixels at the render's
+        // supersampling (three pixels per point): one
+        // formula renders into a single RGBA texture, so
+        // an unbounded layout (a very long flat formula,
+        // a giant explicit space) would allocate and
+        // rasterize an unbounded image on the layout path,
+        // synchronously inside measure and paint. The
+        // dependency bounds nesting depth but exposes no
+        // raster-size limit of its own, so the bound lives
+        // here: a formula past it falls back to its raw
+        // source, the same fallback an unparseable formula
+        // gets. A normal chat formula is orders of
+        // magnitude inside the budget.
+        let px_w = width * SUPER;
+        let px_h = (height + depth) * SUPER;
+        if !px_w.is_finite()
+            || !px_h.is_finite()
+            || px_w > MAX_MATH_RASTER_PX
+            || px_h > MAX_MATH_RASTER_PX
+            || px_w * px_h > MAX_MATH_RASTER_AREA_PX
+        {
             return None;
         }
         let mut opts = latex_rust::PngOptions::new();
@@ -736,7 +767,7 @@ fn build_body_layout(
     let space_w = space_galley.size().x;
     let mut flow = Flow::new(wrap, leading_px);
     let mut any_math = false;
-    let mut in_fence = false;
+    let mut in_fence = None;
     for raw_line in text.split('\n') {
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
         let Some(block) = markdown::block_line(line, &mut in_fence) else {
@@ -953,5 +984,23 @@ mod tests {
         assert!(has_math("Pegas: $T = 2\\pi\\sqrt{m/k}$"));
         assert!(!has_math("no math here, just $5"));
         assert!(!has_math("```\n$x$\n```"));
+    }
+
+    /// A formula whose raster would exceed the per-formula
+    /// budget falls back to raw source instead of allocating
+    /// an unbounded texture on the layout path, while an
+    /// ordinary formula of the same shape still renders.
+    #[test]
+    fn an_oversized_formula_falls_back_to_raw_source() {
+        let ctx = egui::Context::default();
+        let giant = "1+".repeat(2000) + "1";
+        assert!(
+            render_math(&ctx, &giant, false, 15.0, Color32::BLACK).is_none(),
+            "a two-thousand-term sum must not rasterize"
+        );
+        assert!(
+            render_math(&ctx, "1+1+1", false, 15.0, Color32::BLACK).is_some(),
+            "the same shape at ordinary size still renders"
+        );
     }
 }

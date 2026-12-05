@@ -235,6 +235,88 @@ pub(super) async fn update_own_business_profile(
         .map_err(|e| format!("Business profile change failed: {}", error_words(&e)))
 }
 
+/// Fetches the business category directory (the list a
+/// category picker picks from) through the library's raw
+/// MEX executor: the library generates the
+/// `biz_get_categories_v2` operation but has no typed
+/// facade for it, so the request is built with
+/// `mex_operation!` and the response is parsed by
+/// [`parse_business_categories`]. `query` narrows the
+/// directory as a typeahead search string; `None` asks
+/// for it unfiltered. Which variable values the server
+/// expects have never been exercised against a live
+/// business account, so this fetch is unverified until
+/// that run happens.
+pub(super) async fn fetch_business_categories(
+    client: &Client,
+    query: Option<&str>,
+) -> Result<Vec<LiveBusinessCategory>, String> {
+    use whatsapp_rust::wacore::iq::mex_operations::biz_get_categories_v2;
+    let mut params = biz_get_categories_v2::QueryParams::default();
+    params.query = query.map(str::to_owned);
+    let mut variables = biz_get_categories_v2::Variables::default();
+    variables.query_params = Some(params);
+    let response = client
+        .mex()
+        .execute(whatsapp_rust::mex_operation!(biz_get_categories_v2).request(variables))
+        .await
+        .map_err(|e| format!("Could not load the business categories: {}", error_words(&e)))?;
+    parse_business_categories(&response)
+        .map_err(|message| format!("Could not load the business categories: {message}"))
+}
+
+/// Parses one `biz_get_categories_v2` MEX response into
+/// the flat category list. The shape is the generated
+/// mirror in the library's
+/// `wacore::iq::mex_operations::biz_get_categories_v2`
+/// module: the data's `whatsapp_catkit_typeahead_proxy`
+/// carries `categories` as a three-level tree (the top
+/// level over a middle level over leaf categories, every
+/// node carrying `id` and `display_name`), flattened
+/// here in pre-order. A node missing its id or its name
+/// cannot be picked or shown, so it is skipped and its
+/// children are still walked. The proxy's `not_a_biz`
+/// entry is not a category and never lands in the list.
+/// A response with no data is a failure, reported with
+/// the server's fatal error wording when it sent one.
+pub(super) fn parse_business_categories(
+    response: &whatsapp_rust::MexResponse,
+) -> Result<Vec<LiveBusinessCategory>, String> {
+    let Some(data) = response.data.clone() else {
+        return Err(match response.fatal_error() {
+            Some(fatal) => error_words(&fatal.message).to_owned(),
+            None => "the server sent no answer".to_owned(),
+        });
+    };
+    let parsed: whatsapp_rust::wacore::iq::mex_operations::biz_get_categories_v2::Response =
+        serde_json::from_value(data).map_err(|e| error_words(&e).to_owned())?;
+    let mut categories = Vec::new();
+    if let Some(proxy) = parsed.whatsapp_catkit_typeahead_proxy {
+        for top in proxy.categories.unwrap_or_default() {
+            push_category(&mut categories, top.id, top.display_name);
+            for middle in top.categories.unwrap_or_default() {
+                push_category(&mut categories, middle.id, middle.display_name);
+                for leaf in middle.categories.unwrap_or_default() {
+                    push_category(&mut categories, leaf.id, leaf.display_name);
+                }
+            }
+        }
+    }
+    Ok(categories)
+}
+
+/// One parsed category node lands in the flat list only
+/// when it carries both halves of the contract type.
+fn push_category(
+    categories: &mut Vec<LiveBusinessCategory>,
+    id: Option<String>,
+    name: Option<String>,
+) {
+    if let (Some(id), Some(name)) = (id, name) {
+        categories.push(LiveBusinessCategory { id, name });
+    }
+}
+
 /// Maps the contract's hours update onto the library's.
 pub(super) fn map_hours_update(hours: &LiveBusinessHoursUpdate) -> BusinessHoursUpdate {
     BusinessHoursUpdate {
@@ -372,6 +454,16 @@ pub(super) async fn try_handle_business(
                 }
             }
         }
+        BackendCommand::FetchBusinessCategories { query } => {
+            match super::business::fetch_business_categories(&ctx.client, query.as_deref()).await {
+                Ok(categories) => {
+                    ctx.events.emit(BackendEvent::BusinessCategoriesFetched { categories })
+                }
+                Err(message) => {
+                    ctx.events.emit(BackendEvent::BusinessCategoriesFetchFailed { message })
+                }
+            }
+        }
         BackendCommand::SaveLabel { label_id, name, color } => {
             if let Err(e) = ctx.client.labels().create_label(&label_id, &name, color).await {
                 ctx.events.emit(BackendEvent::LabelActionFailed {
@@ -476,3 +568,82 @@ pub(super) async fn try_handle_business(
 }
 
 use crate::{BackendCommand, BackendEvent};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One MEX response carrying the given data value.
+    fn response_with(data: serde_json::Value) -> whatsapp_rust::MexResponse {
+        whatsapp_rust::MexResponse { data: Some(data), errors: None }
+    }
+
+    /// The v2 tree flattens in pre-order: every level's
+    /// own entry lands before its children, a node with
+    /// no id is skipped without losing the walk, and the
+    /// proxy's not-a-business entry is not a category.
+    /// The fixture's keys are the generated mirror's
+    /// field names in
+    /// `wacore::iq::mex_operations::biz_get_categories_v2`.
+    #[test]
+    fn category_response_flattens_the_v2_tree() {
+        let response = response_with(serde_json::json!({
+            "whatsapp_catkit_typeahead_proxy": {
+                "categories": [
+                    { "id": "100", "display_name": "Food and drink", "categories": [
+                        { "id": "110", "display_name": "Cafe", "categories": [
+                            { "id": "111", "display_name": "Coffee shop" },
+                            { "id": "112", "display_name": "Tea house" }
+                        ]},
+                        { "id": "120", "display_name": "Bakery", "categories": null }
+                    ]},
+                    { "id": "200", "display_name": "Shopping", "categories": null },
+                    { "display_name": "No id, cannot be picked", "categories": null }
+                ],
+                "not_a_biz": { "id": "0", "display_name": "Not a business" }
+            }
+        }));
+        let categories = parse_business_categories(&response).expect("the tree parses");
+        let pairs: Vec<(&str, &str)> =
+            categories.iter().map(|c| (c.id.as_str(), c.name.as_str())).collect();
+        assert_eq!(
+            pairs,
+            vec![
+                ("100", "Food and drink"),
+                ("110", "Cafe"),
+                ("111", "Coffee shop"),
+                ("112", "Tea house"),
+                ("120", "Bakery"),
+                ("200", "Shopping"),
+            ]
+        );
+    }
+
+    /// A response whose proxy is absent or carries no
+    /// categories is an empty directory, not a failure.
+    #[test]
+    fn category_response_without_a_proxy_is_an_empty_directory() {
+        let response =
+            response_with(serde_json::json!({ "whatsapp_catkit_typeahead_proxy": null }));
+        assert_eq!(parse_business_categories(&response), Ok(Vec::new()));
+        let response = response_with(serde_json::json!({}));
+        assert_eq!(parse_business_categories(&response), Ok(Vec::new()));
+    }
+
+    /// A response with no data at all is a failure, with
+    /// or without a fatal error riding along.
+    #[test]
+    fn category_response_without_data_fails() {
+        let response = whatsapp_rust::MexResponse { data: None, errors: None };
+        assert!(parse_business_categories(&response).is_err());
+        let response = whatsapp_rust::MexResponse {
+            data: None,
+            errors: Some(vec![whatsapp_rust::MexGraphQLError {
+                message: "connection lost".to_owned(),
+                extensions: None,
+            }]),
+        };
+        let message = parse_business_categories(&response).expect_err("no data must fail");
+        assert!(message.contains("connection"), "message: {message}");
+    }
+}

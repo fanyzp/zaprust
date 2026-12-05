@@ -1537,6 +1537,16 @@ pub enum BackendCommand {
         /// The delta (only the changed fields are set).
         update: LiveBusinessProfileUpdate,
     },
+    /// Fetch the business category directory (the list a
+    /// category picker picks from), optionally narrowed by
+    /// a typeahead query. Answered with
+    /// [`BackendEvent::BusinessCategoriesFetched`] or
+    /// [`BackendEvent::BusinessCategoriesFetchFailed`].
+    FetchBusinessCategories {
+        /// Typeahead search string (`None` for the
+        /// unfiltered directory).
+        query: Option<String>,
+    },
     /// Create a label or rename/recolor an existing one
     /// (one upsert on the wire). The app applies it at
     /// once; a failure answers

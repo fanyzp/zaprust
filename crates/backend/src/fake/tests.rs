@@ -2218,3 +2218,54 @@ fn recording_and_own_presence_are_logged_by_the_fake() {
     assert!(lines.contains("own_presence:true"), "log: {lines}");
     assert!(lines.contains("own_presence:false"), "log: {lines}");
 }
+
+/// The category directory command answers through the
+/// fake like the real backend: with the business fixture
+/// on, the scripted directory lands (a query narrows it
+/// by name), and an injected failure answers the failed
+/// event instead. The fixture gate is process-wide, so
+/// this test sets it for its own run only.
+#[test]
+fn business_categories_come_from_the_fixture_and_fail_on_injection() {
+    std::env::set_var("WHATSHEAVEN_FAKE_BUSINESS", "1");
+    let ch = start(FakeBackend::auto());
+    ch.commands.send(BackendCommand::FetchBusinessCategories { query: None }).unwrap();
+    let events =
+        collect_until(&ch, &|e| matches!(e, BackendEvent::BusinessCategoriesFetched { .. }));
+    let categories = events
+        .iter()
+        .find_map(|e| match e {
+            BackendEvent::BusinessCategoriesFetched { categories } => Some(categories.clone()),
+            _ => None,
+        })
+        .expect("the directory is reported");
+    assert!(categories.iter().any(|c| c.id == "cat-cafe" && c.name == "Cafe"));
+    assert!(categories.len() > 1, "the directory is a list, not one entry");
+    ch.commands
+        .send(BackendCommand::FetchBusinessCategories { query: Some("coffee".to_owned()) })
+        .unwrap();
+    let events =
+        collect_until(&ch, &|e| matches!(e, BackendEvent::BusinessCategoriesFetched { .. }));
+    let narrowed = events
+        .iter()
+        .find_map(|e| match e {
+            BackendEvent::BusinessCategoriesFetched { categories } => Some(categories.clone()),
+            _ => None,
+        })
+        .expect("the narrowed directory is reported");
+    assert_eq!(narrowed.len(), 1);
+    assert_eq!(narrowed[0].id, "cat-roastery");
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+    std::env::remove_var("WHATSHEAVEN_FAKE_BUSINESS");
+
+    let fake = FakeBackend { fail_next: vec!["FetchBusinessCategories"], ..FakeBackend::auto() };
+    let ch = start(fake);
+    ch.commands.send(BackendCommand::FetchBusinessCategories { query: None }).unwrap();
+    let events =
+        collect_until(&ch, &|e| matches!(e, BackendEvent::BusinessCategoriesFetchFailed { .. }));
+    assert!(
+        events.iter().any(|e| matches!(e, BackendEvent::BusinessCategoriesFetchFailed { .. })),
+        "the injected failure is reported"
+    );
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}

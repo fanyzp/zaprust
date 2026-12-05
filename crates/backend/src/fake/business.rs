@@ -59,6 +59,29 @@ pub(super) fn fixture_own_business_profile() -> crate::LiveBusinessProfile {
     }
 }
 
+/// The scripted business category directory
+/// (business-fixture gate only): a flat id and name list
+/// in the shape the real backend's MEX parse returns,
+/// including the two categories the scripted profiles
+/// carry. A query narrows it the way the typeahead
+/// would, by a case-insensitive name match.
+pub(super) fn fixture_business_categories(query: Option<&str>) -> Vec<crate::LiveBusinessCategory> {
+    let all = [
+        ("cat-cafe", "Cafe"),
+        ("cat-roastery", "Coffee roastery"),
+        ("cat-bakery", "Bakery"),
+        ("cat-restaurant", "Restaurant"),
+        ("cat-grocery", "Grocery store"),
+    ];
+    all.iter()
+        .filter(|(_, name)| query.is_none_or(|q| name.to_lowercase().contains(&q.to_lowercase())))
+        .map(|(id, name)| crate::LiveBusinessCategory {
+            id: (*id).to_owned(),
+            name: (*name).to_owned(),
+        })
+        .collect()
+}
+
 /// One scripted catalog product.
 pub(super) fn fixture_product(
     id: &str,
@@ -420,6 +443,20 @@ pub(super) fn try_handle_business(
                     merge_business_update(profile, &update);
                 }
                 ctx.events.emit(BackendEvent::OwnBusinessProfileSaved);
+            }
+        }
+        BackendCommand::FetchBusinessCategories { query } => {
+            if take_failure(&mut ctx.fail_next, "FetchBusinessCategories") {
+                ctx.events.emit(BackendEvent::BusinessCategoriesFetchFailed {
+                    message: "Could not load the business categories: connection lost".to_owned(),
+                });
+            } else {
+                let categories = if business_fixture_enabled() {
+                    fixture_business_categories(query.as_deref())
+                } else {
+                    Vec::new()
+                };
+                ctx.events.emit(BackendEvent::BusinessCategoriesFetched { categories });
             }
         }
         BackendCommand::SaveLabel { label_id, name, color } => {

@@ -18,7 +18,7 @@ use backend::ChatAction;
 /// whole favorites list from the toggle.
 #[test]
 pub(super) fn favorite_toggle_sends_the_backend_command_and_persists_locally() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     assert!(!chat_favorite(&app));
@@ -62,7 +62,7 @@ pub(super) fn favorite_toggle_sends_the_backend_command_and_persists_locally() {
 /// have.
 #[test]
 pub(super) fn favorite_action_failure_restores_the_flag() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
 

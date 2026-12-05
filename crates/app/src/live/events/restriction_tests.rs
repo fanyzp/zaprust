@@ -6,7 +6,7 @@ use super::*;
 
 #[test]
 fn an_account_restriction_shows_as_an_error_notice_with_its_expiry() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::AccountRestricted {
         restriction: backend::AccountRestriction {
             kind: backend::AccountRestrictionKind::ReachoutTimelock,
@@ -31,7 +31,7 @@ fn an_account_restriction_shows_as_an_error_notice_with_its_expiry() {
 
 #[test]
 fn a_new_chat_cap_shows_its_own_notice_wording() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::AccountRestricted {
         restriction: backend::AccountRestriction {
             kind: backend::AccountRestrictionKind::NewChatCap,

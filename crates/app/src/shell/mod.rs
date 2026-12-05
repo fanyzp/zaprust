@@ -352,7 +352,7 @@ mod tests {
     /// A demo-mode app with popup motion off, at the default
     /// window size the real binary opens with (1180x760, so the
     /// shell is in its two-pane arrangement with the rail).
-    fn shell_app(ctx: &egui::Context) -> App {
+    fn shell_app(ctx: &egui::Context) -> (App, backend::DataDirGuard) {
         crate::theme::install_fonts(ctx);
         // The fixture builds against a throwaway data home,
         // never the machine's real profile: the demo
@@ -362,9 +362,15 @@ mod tests {
         // constructor still makes (settings, crash state)
         // at a temp directory instead of the user's own, on
         // every platform and without mutating the process
-        // environment.
+        // environment. The fixture holds the data-dir lock
+        // for the whole test (the returned guard keeps it
+        // until the test ends), so no other fixture can
+        // pin the override mid-test and retarget this
+        // app's reads.
+        let mut guard = backend::acquire_data_dir_lock();
         let temp_home = std::env::temp_dir().join("whatsheaven-shell-test-home");
         let _ = std::fs::create_dir_all(&temp_home);
+        guard.set_home(temp_home.clone());
         backend::set_data_dir_override(Some(temp_home));
         let mut app = App::new(Args::for_test(), ctx);
         app.session.live = None;
@@ -372,7 +378,7 @@ mod tests {
         app.shell.screen = crate::state::Screen::Chats;
         app.settings.motion = crate::motion::MotionSetting::Off;
         app.shell.account_menu_open = false;
-        app
+        (app, guard)
     }
 
     /// One real frame through the shell's root draw entry
@@ -462,7 +468,7 @@ mod tests {
     #[test]
     fn avatar_click_opens_settings_not_the_account_menu() {
         let ctx = egui::Context::default();
-        let mut app = shell_app(&ctx);
+        let (mut app, _data_dir_guard) = shell_app(&ctx);
         let mut time = 0.0;
         click_avatar(&mut app, &ctx, &mut time);
         assert_eq!(app.shell.screen, Screen::Settings, "the avatar click opens Settings");
@@ -477,7 +483,7 @@ mod tests {
     #[test]
     fn outside_click_closes_the_account_menu() {
         let ctx = egui::Context::default();
-        let mut app = shell_app(&ctx);
+        let (mut app, _data_dir_guard) = shell_app(&ctx);
         let mut time = 0.0;
         open_account_menu(&mut app, &ctx, &mut time);
         click_at(&mut app, &ctx, egui::pos2(1000.0, 650.0), &mut time);
@@ -488,7 +494,7 @@ mod tests {
     #[test]
     fn escape_closes_the_account_menu() {
         let ctx = egui::Context::default();
-        let mut app = shell_app(&ctx);
+        let (mut app, _data_dir_guard) = shell_app(&ctx);
         let mut time = 0.0;
         open_account_menu(&mut app, &ctx, &mut time);
         time += 0.05;
@@ -514,7 +520,7 @@ mod tests {
     #[test]
     fn filtered_screen_keeps_a_foreign_selection_untouched() {
         let ctx = egui::Context::default();
-        let mut app = shell_app(&ctx);
+        let (mut app, _data_dir_guard) = shell_app(&ctx);
         // The membership assertions below are about the demo
         // dataset (chat 1 a group, chat 5 a channel); the shell
         // fixture's own chat list depends on the machine's data
@@ -539,7 +545,7 @@ mod tests {
     #[test]
     fn avatar_click_again_keeps_settings_open() {
         let ctx = egui::Context::default();
-        let mut app = shell_app(&ctx);
+        let (mut app, _data_dir_guard) = shell_app(&ctx);
         let mut time = 0.0;
         let avatar = click_avatar(&mut app, &ctx, &mut time);
         assert_eq!(app.shell.screen, Screen::Settings, "precondition: Settings is open");
@@ -557,7 +563,7 @@ mod tests {
     #[test]
     fn logic_drains_a_forwarded_link_while_hidden() {
         let ctx = egui::Context::default();
-        let mut app = shell_app(&ctx);
+        let (mut app, _data_dir_guard) = shell_app(&ctx);
         let home = std::env::temp_dir().join("whatsheaven-shell-test-home");
         let _ = std::fs::remove_dir_all(crate::deep_link::inbox_dir(&home));
         assert!(crate::deep_link::forward_link(
@@ -581,7 +587,7 @@ mod tests {
     #[test]
     fn logic_retries_the_parked_link() {
         let ctx = egui::Context::default();
-        let mut app = shell_app(&ctx);
+        let (mut app, _data_dir_guard) = shell_app(&ctx);
         app.services.pending_link =
             Some("whatsheaven://chat/6281234567890@s.whatsapp.net".to_owned());
         let mut frame = eframe::Frame::_new_kittest();

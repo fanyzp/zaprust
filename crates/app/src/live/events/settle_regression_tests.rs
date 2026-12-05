@@ -21,7 +21,7 @@ const CHAT_JID: &str = "6281234567890@s.whatsapp.net";
 /// shows muted while the mic is live.
 #[test]
 pub(super) fn a_failed_mute_toggle_restores_the_last_confirmed_state() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -57,7 +57,7 @@ pub(super) fn a_failed_mute_toggle_restores_the_last_confirmed_state() {
 /// failure carrying the document's own id arrives.
 #[test]
 pub(super) fn zip_document_wait_ignores_a_generic_error() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = jid_id(CHAT_JID);
     let doc_mid = message_id(CHAT_JID, "dc-1");
     app.session.live.as_mut().unwrap().jids.insert(chat_id, CHAT_JID.to_owned());

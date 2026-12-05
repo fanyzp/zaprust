@@ -13,7 +13,7 @@ use super::*;
 /// editor stays in the Failed phase with the account values.
 #[test]
 pub(super) fn stale_own_profile_read_does_not_complete_a_failed_save() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
     // Opening the editor starts a fresh fetch; its answer is

@@ -22,6 +22,7 @@ pub(super) fn live_app() -> (
     std::sync::mpsc::Sender<BackendEvent>,
     egui::Context,
     std::sync::mpsc::Receiver<BackendCommand>,
+    backend::DataDirGuard,
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
@@ -39,18 +40,27 @@ pub(super) fn live_app() -> (
     // shared home let one test's save land in another
     // fixture's settings and a second app start from
     // the first test's settings instead of the built-in
-    // defaults. A save that runs while another fixture's
-    // override is active can still land in that
-    // fixture's throwaway home (the override stays
-    // process-wide, last call wins), but that home is
-    // never one a later App::new loads from, so no
-    // other test can start from it.
+    // defaults. The override stays process-wide, last
+    // call wins, so the fixture also holds the data-dir
+    // lock for the whole test (the returned guard keeps
+    // it until the test ends): while this test runs no
+    // other fixture can pin, so the settings load, the
+    // persist and the media cleanup all resolve this
+    // app's home. The home is minted under the lock, so
+    // the counter cannot advance between tests.
+    let mut guard = backend::acquire_data_dir_lock();
     let temp_home = std::env::temp_dir().join(format!(
         "whatsheaven-chat-state-routing-test-home-{}-{}",
         std::process::id(),
         TEST_HOME_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     ));
+    // A home an earlier process with this pid left behind
+    // (the counter restarts at zero per process) is
+    // emptied first: a reused pid must not seed this app
+    // from the earlier process's saved settings.
+    let _ = std::fs::remove_dir_all(&temp_home);
     let _ = std::fs::create_dir_all(&temp_home);
+    guard.set_home(temp_home.clone());
     backend::set_data_dir_override(Some(temp_home));
     let mut app = App::new(Args::parse(), &ctx);
     // App::new starts a real live session against this
@@ -158,7 +168,7 @@ pub(super) fn live_app() -> (
         event_ballots: HashMap::new(),
     });
     app.session.live_mode = true;
-    (app, evt_tx, ctx, cmd_rx)
+    (app, evt_tx, ctx, cmd_rx, guard)
 }
 
 pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
@@ -191,7 +201,7 @@ pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
 /// answering event lands, and hands the completed collection to the writer, whose ZIP holds the transcript, the gathered media, and a manifest that accounts for the item that failed.
 #[test]
 pub(super) fn zip_gather_fetches_settles_and_writes() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = jid_id(CHAT_JID);
     let photo_mid = message_id(CHAT_JID, "ph-1");
     let doc_mid = message_id(CHAT_JID, "dc-1");
@@ -272,7 +282,7 @@ pub(super) fn zip_gather_fetches_settles_and_writes() {
 /// the watchdog instead of stalling the export forever.
 #[test]
 pub(super) fn zip_gather_watchdog_settles_a_silent_fetch() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "ph-9");
     app.session.live.as_mut().unwrap().jids.insert(chat_id, CHAT_JID.to_owned());
@@ -336,7 +346,7 @@ pub(super) fn zip_fetch_on_a_dead_channel_settles_missing_at_once() {
     // Control: on a live channel the same staging issues
     // the fetch and arms the wait, exactly as the shipped
     // watchdog test constructs it.
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     app.session.live.as_mut().unwrap().jids.insert(chat_id, CHAT_JID.to_owned());
     app.session.protocol_ids.insert(mid, "ph-9".to_owned());
     app.session.zip_gather = Some(gather(chat_id, mid));
@@ -347,7 +357,7 @@ pub(super) fn zip_fetch_on_a_dead_channel_settles_missing_at_once() {
     // fetch never leaves. The item must settle Missing
     // immediately and the gather must finish (the writer
     // armed) with no clock advance at all.
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     app.session.live.as_mut().unwrap().jids.insert(chat_id, CHAT_JID.to_owned());
     app.session.protocol_ids.insert(mid, "ph-9".to_owned());
     app.session.zip_gather = Some(gather(chat_id, mid));
@@ -399,7 +409,7 @@ pub(super) fn participant_add_refresh_dispatch_failure_strands_nothing() {
     // participant command and then the refresh, in that
     // order, and arms the awaiting state and the Busy
     // notice the GroupMembers answer will settle.
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
     app.panels.groups.share_history = false;
     app.group_participant_op(chat_id, Some(ADDR.to_owned()), backend::ParticipantOp::Add);
@@ -429,7 +439,7 @@ pub(super) fn participant_add_refresh_dispatch_failure_strands_nothing() {
     // fails through send_backend_outcome's real error path
     // and the op's real outcome gating decides what
     // settles, on the first attempt, every run.
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
     app.panels.groups.share_history = false;
     app.panels.groups.live_members.insert(
@@ -486,7 +496,7 @@ pub(super) fn participant_add_refresh_dispatch_failure_strands_nothing() {
 /// one.
 #[test]
 pub(super) fn a_participant_refusal_is_named_in_the_notice() {
-    let (mut app, _tx, ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.apply_event(
         &ctx,
         BackendEvent::ParticipantsRefused {
@@ -710,7 +720,7 @@ pub(super) fn state_upsert(archived: bool, pinned: bool) -> BackendEvent {
 /// write the state through to the archive.
 #[test]
 pub(super) fn mute_toggle_sends_the_backend_command() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
 
@@ -745,7 +755,7 @@ pub(super) fn chat_locked(app: &App) -> bool {
 /// LockChanged report settles the pending entry.
 #[test]
 pub(super) fn lock_toggle_sends_applies_and_confirms() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.apply_lock_chat(chat_id, true);
@@ -767,7 +777,7 @@ pub(super) fn lock_toggle_sends_applies_and_confirms() {
 /// state in the mirror and the archive.
 #[test]
 pub(super) fn failed_lock_rolls_back() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.apply_lock_chat(chat_id, true);
@@ -790,7 +800,7 @@ pub(super) fn failed_lock_rolls_back() {
 /// the known lock afterwards.
 #[test]
 pub(super) fn lock_changed_from_elsewhere_lands() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     tx.send(BackendEvent::LockChanged { chat_jid: CHAT_JID.to_owned(), locked: true }).unwrap();
     drain_all(&mut app, &ctx);
@@ -809,7 +819,7 @@ pub(super) fn lock_changed_from_elsewhere_lands() {
 /// too.
 #[test]
 pub(super) fn arrival_upsert_keeps_the_known_favorite() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.apply_favorite(chat_id, true);
@@ -825,7 +835,7 @@ pub(super) fn arrival_upsert_keeps_the_known_favorite() {
 /// one.
 #[test]
 pub(super) fn favorites_filter_lists_only_flagged_live_chats() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     const OTHER_JID: &str = "628999888777@s.whatsapp.net";
     tx.send(arrival_upsert_for(OTHER_JID)).unwrap();
@@ -853,13 +863,13 @@ pub(super) fn favorite_survives_into_a_new_session_from_the_same_archive() {
     let _ = std::fs::remove_file(&path);
     let key = [3u8; 32];
     {
-        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
         app.session.live.as_mut().unwrap().store = Some(store::Store::open(&path, &key).unwrap());
         seed_chat(&mut app, &tx, &ctx);
         app.apply_favorite(jid_id(CHAT_JID), true);
         assert!(chat_favorite(&app));
     }
-    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.live.as_mut().unwrap().store = Some(store::Store::open(&path, &key).unwrap());
     // The start_live load: convert the archived rows, then
     // overlay the archive's favorite flags.
@@ -878,7 +888,7 @@ pub(super) fn favorite_survives_into_a_new_session_from_the_same_archive() {
 /// in-memory fixture flip only.
 #[test]
 pub(super) fn favorite_toggle_in_demo_mode_stays_in_memory() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     assert!(
         archived_favorites(&app).is_empty(),
@@ -896,7 +906,7 @@ pub(super) fn favorite_toggle_in_demo_mode_stays_in_memory() {
 /// local mirror reconciles to.
 #[test]
 pub(super) fn server_mute_changed_overrides_local_state() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
 
@@ -932,7 +942,7 @@ pub(super) fn server_mute_changed_overrides_local_state() {
 /// knows is muted (the merge protection stays).
 #[test]
 pub(super) fn arrival_upsert_keeps_the_known_mute() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
 
     tx.send(BackendEvent::MuteChanged {
@@ -956,7 +966,7 @@ pub(super) fn arrival_upsert_keeps_the_known_mute() {
 /// shows correctly, and an unblock elsewhere clears it
 #[test]
 pub(super) fn server_blocklist_replaces_the_local_set() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
 
@@ -987,7 +997,7 @@ pub(super) fn own_profile(name: &str, about: &str) -> BackendEvent {
 /// name and About, not on the settings cache.
 #[test]
 pub(super) fn own_profile_read_back_populates_the_editor() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     tx.send(own_profile("Real Name", "Real about")).unwrap();
     drain_all(&mut app, &ctx);
     let account = app.panels.my_profile.account.as_ref().expect("the account is adopted");
@@ -1002,7 +1012,7 @@ pub(super) fn own_profile_read_back_populates_the_editor() {
 /// but never the buffers: what the user typed stays theirs.
 #[test]
 pub(super) fn own_profile_read_back_does_not_clobber_a_dirty_editor() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
     app.panels.my_profile.name = "Typed Name".to_owned();
@@ -1020,7 +1030,7 @@ pub(super) fn own_profile_read_back_does_not_clobber_a_dirty_editor() {
 /// Opening the editor asks the backend for a fresh read-back.
 #[test]
 pub(super) fn open_my_profile_requests_a_fresh_read_back() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     app.open_my_profile();
     assert!(app.panels.my_profile_open);
     assert_eq!(cmd_rx.try_recv().unwrap(), BackendCommand::FetchOwnProfile);
@@ -1032,7 +1042,7 @@ pub(super) fn open_my_profile_requests_a_fresh_read_back() {
 /// adopt the re-read values.
 #[test]
 pub(super) fn own_profile_save_sends_changed_fields_and_resolves_on_the_read_back() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
 
@@ -1062,7 +1072,7 @@ pub(super) fn own_profile_save_sends_changed_fields_and_resolves_on_the_read_bac
 /// command that never left cannot produce.
 #[test]
 pub(super) fn an_own_profile_save_on_a_dead_channel_does_not_strand_saving() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
     app.panels.my_profile.name = "New Name".to_owned();
@@ -1081,7 +1091,7 @@ pub(super) fn an_own_profile_save_on_a_dead_channel_does_not_strand_saving() {
 /// scrolling the form.
 #[test]
 pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
     let tokens = app.tokens();
@@ -1161,7 +1171,7 @@ pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
 /// failure changes nothing.
 #[test]
 pub(super) fn own_profile_save_failure_reverts_and_reports() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
 
@@ -1194,7 +1204,7 @@ pub(super) fn own_profile_save_failure_reverts_and_reports() {
 /// sends nothing.
 #[test]
 pub(super) fn own_profile_save_is_refused_until_linked() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     tx.send(own_profile("Account Name", "Account about")).unwrap();
     drain_all(&mut app, &ctx);
     app.session.live.as_mut().unwrap().status = LinkStatus::WaitingQr;
@@ -1215,7 +1225,7 @@ pub(super) fn own_profile_save_is_refused_until_linked() {
 /// builds wrote on the next settings save.
 #[test]
 pub(super) fn settings_json_never_carries_the_blocked_set() {
-    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.blocked_chats.insert(424_242);
     let json = app.settings_json();
     assert!(
@@ -1233,22 +1243,98 @@ pub(super) fn settings_json_never_carries_the_blocked_set() {
 /// second app, and the two homes must differ (the
 /// shared home used to resolve both to the same
 /// directory, so the second app could start from the
-/// first app's saved settings).
+/// first app's saved settings). The homes compared are
+/// the ones the harness gave each app, not the live
+/// override: another fixture pinning between the build
+/// and the read would make the override report its own
+/// home for both.
 #[test]
 pub(super) fn each_harness_app_gets_its_own_data_home() {
-    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
-    let first_home = backend::data_dir();
+    let (mut app, _tx, _ctx, _cmd_rx, first_guard) = live_app();
     app.settings.read_receipts = false;
     app.persist_settings();
-    let (app2, _tx, _ctx, _cmd_rx) = live_app();
-    let second_home = backend::data_dir();
+    let (app2, _tx, _ctx, _cmd_rx, second_guard) = live_app();
     assert_ne!(
-        first_home, second_home,
-        "each harness app gets its own home: {first_home:?} vs {second_home:?}"
+        first_guard.pinned_home(),
+        second_guard.pinned_home(),
+        "each harness app gets its own home"
     );
     assert!(
         app2.settings.read_receipts,
         "the second app starts from the built-in defaults, not the first app's saved setting"
+    );
+}
+
+/// A chat clear removes the cleared rows' media files
+/// even while another harness app pins its own home:
+/// this test holds the data-dir lock from its own app
+/// build to its last assertion, so the parallel app's
+/// pin waits until the clear has resolved this test's
+/// home. Without the lock the clear resolves the other
+/// app's home and the seeded files survive.
+#[test]
+pub(super) fn parallel_harness_app_pinning_does_not_retarget_a_clear() {
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
+    seed_chat(&mut app, &tx, &ctx);
+    tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+        "u1",
+        CHAT_JID,
+        Some("Sender".to_owned()),
+        "plain",
+        BASE_TS,
+        false,
+    )))
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let (download, cache) = seed_media_files(CHAT_JID, "u1");
+    assert!(download.exists() && cache.exists(), "the seeded files start out present");
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let done_flag = std::sync::Arc::clone(&done);
+    let pinner = std::thread::spawn(move || {
+        while !done_flag.load(std::sync::atomic::Ordering::SeqCst) {
+            let _harness = live_app();
+        }
+    });
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    tx.send(BackendEvent::ChatCleared {
+        chat_jid: CHAT_JID.to_owned(),
+        delete_starred: true,
+        last_message_timestamp: None,
+        from_snapshot_replay: false,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    done.store(true, std::sync::atomic::Ordering::SeqCst);
+    drop(_data_dir_guard);
+    pinner.join().expect("the pinner thread finishes");
+    assert!(!download.exists(), "the download of the cleared row is removed");
+    assert!(!cache.exists(), "the cached playback file of the cleared row is removed");
+}
+
+/// A home an earlier process with this pid left behind
+/// does not seed the app: the harness empties the minted
+/// home before the app loads, so the app starts from the
+/// built-in defaults even when the earlier process saved
+/// settings there. The lock is held from the counter read
+/// to the app build, so no other test can advance the
+/// counter between the two and the seeded path is the one
+/// the harness mints.
+#[test]
+pub(super) fn a_home_left_by_an_earlier_process_starts_from_defaults() {
+    let _data_dir_guard = backend::acquire_data_dir_lock();
+    let counter = TEST_HOME_COUNTER.load(std::sync::atomic::Ordering::SeqCst);
+    let stale_home = std::env::temp_dir().join(format!(
+        "whatsheaven-chat-state-routing-test-home-{}-{}",
+        std::process::id(),
+        counter
+    ));
+    let _ = std::fs::remove_dir_all(&stale_home);
+    std::fs::create_dir_all(&stale_home).unwrap();
+    std::fs::write(stale_home.join("settings.json"), r#"{"read_receipts":false}"#).unwrap();
+    let (app, _tx, _ctx, _cmd_rx, _app_guard) = live_app();
+    assert!(
+        app.settings.read_receipts,
+        "a home left by an earlier process must not seed the settings of the app"
     );
 }
 
@@ -1259,7 +1345,7 @@ pub(super) fn each_harness_app_gets_its_own_data_home() {
 /// the same key back, clamped to the offered range).
 #[test]
 pub(super) fn settings_json_carries_the_font_size_preference() {
-    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
     for percent in [85_u32, 100, 115] {
         app.settings.zoom_percent = percent;
         assert_eq!(
@@ -1276,7 +1362,7 @@ pub(super) fn settings_json_carries_the_font_size_preference() {
 /// gone, so no key may appear here.
 #[test]
 pub(super) fn settings_json_has_no_custom_title_bar_key() {
-    let (app, _tx, _ctx, _cmd_rx) = live_app();
+    let (app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
     assert!(app.settings_json().get("custom_title_bar").is_none());
 }
 
@@ -1290,7 +1376,7 @@ pub(super) fn settings_json_has_no_custom_title_bar_key() {
 /// keys asks for them once per session.
 #[test]
 pub(super) fn server_read_receipts_setting_is_adopted() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     // Set the starting flag explicitly: adoption persists,
     // and a parallel test's write must not leak into this
     // one's starting state through the settings file.
@@ -1334,7 +1420,7 @@ pub(super) fn server_read_receipts_setting_is_adopted() {
 /// leaves the local flag alone.
 #[test]
 pub(super) fn unrecognized_server_read_receipts_value_is_not_adopted() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.settings.read_receipts = true;
 
     let mut state = std::collections::BTreeMap::new();
@@ -1356,7 +1442,7 @@ pub(super) fn unrecognized_server_read_receipts_value_is_not_adopted() {
 /// follows the toggle.
 #[test]
 pub(super) fn read_receipts_toggle_sends_set_privacy() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
 
     app.set_read_receipts(false);
     assert!(!app.settings.read_receipts, "the local gate flips at once");
@@ -1388,7 +1474,7 @@ pub(super) fn read_receipts_toggle_sends_set_privacy() {
 /// needs the account's actual state.
 #[test]
 pub(super) fn rowless_privacy_categories_survive_into_app_state() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let mut state = std::collections::BTreeMap::new();
     state.insert("calladd".to_owned(), "known".to_owned());
     state.insert("messages".to_owned(), "contacts".to_owned());
@@ -1406,7 +1492,7 @@ pub(super) fn rowless_privacy_categories_survive_into_app_state() {
 /// sends nothing back.
 #[test]
 pub(super) fn server_default_timer_is_adopted() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     app.settings.default_ephemeral_secs = 0;
     tx.send(BackendEvent::DefaultDisappearingTimerChanged { duration_secs: 86_400 }).unwrap();
     drain_all(&mut app, &ctx);
@@ -1428,7 +1514,7 @@ pub(super) fn server_default_timer_is_adopted() {
 /// value sets at once, without asking.
 #[test]
 pub(super) fn leaving_contact_blacklist_asks_first() {
-    let (mut app, _tx, ctx, cmd_rx) = live_app();
+    let (mut app, _tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     app.session.privacy_state.insert("last".to_owned(), "contact_blacklist".to_owned());
     app.request_set_privacy("last", "none", "Last seen");
     assert!(
@@ -1515,7 +1601,7 @@ pub(super) fn unrecognized_privacy_value_is_not_coerced() {
 /// with the server's exact spelling for "same as last seen".
 #[test]
 pub(super) fn cycling_online_sends_match_last_seen_with_exact_spelling() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     app.session.privacy_state.insert("online".to_owned(), "all".to_owned());
 
     app.cycle_privacy("online");
@@ -1546,7 +1632,7 @@ pub(super) fn cycling_online_sends_match_last_seen_with_exact_spelling() {
 /// local mirror reconciles to.
 #[test]
 pub(super) fn server_pin_changed_overrides_local_state() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
 
@@ -1577,7 +1663,7 @@ pub(super) fn server_pin_changed_overrides_local_state() {
 /// unconditionally, in both directions, exactly like pin.
 #[test]
 pub(super) fn server_archive_changed_overrides_local_state() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
 
@@ -1612,7 +1698,7 @@ pub(super) fn server_archive_changed_overrides_local_state() {
 /// archived (the merge protection).
 #[test]
 pub(super) fn arrival_upsert_keeps_the_known_pin_and_archive() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
 
     tx.send(BackendEvent::PinChanged { chat_jid: CHAT_JID.to_owned(), pinned: true }).unwrap();
@@ -1706,7 +1792,7 @@ pub(super) fn archived_bodies(app: &App) -> Vec<String> {
 /// already on the server).
 #[test]
 pub(super) fn server_star_changed_overrides_local_state() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "s1");
@@ -1751,7 +1837,7 @@ pub(super) fn server_star_changed_overrides_local_state() {
 /// (the upsert resolves its flags from that map).
 #[test]
 pub(super) fn arrival_upsert_keeps_the_known_star() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "s1");
@@ -1788,7 +1874,7 @@ pub(super) fn arrival_upsert_keeps_the_known_star() {
 /// device already sent the receipts).
 #[test]
 pub(super) fn server_chat_read_changed_clears_unread_without_sending_receipts() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     for (pid, ts) in [("r1", BASE_TS), ("r2", BASE_TS + 60)] {
@@ -1838,7 +1924,7 @@ pub(super) fn server_chat_read_changed_clears_unread_without_sending_receipts() 
 /// and the archive.
 #[test]
 pub(super) fn server_chat_read_changed_marks_unread_with_the_reported_count() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
 
     tx.send(BackendEvent::ChatReadChanged {
@@ -1871,7 +1957,7 @@ pub(super) fn server_chat_read_changed_marks_unread_with_the_reported_count() {
 /// command ever goes out for it.
 #[test]
 pub(super) fn self_read_receipt_clears_unread_without_sending_receipts() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     for (pid, ts) in [("r1", BASE_TS), ("r2", BASE_TS + 60)] {
@@ -1925,7 +2011,7 @@ pub(super) fn self_read_receipt_clears_unread_without_sending_receipts() {
 /// untouched.
 #[test]
 pub(super) fn self_read_receipt_replay_does_not_steal_a_newer_badge() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let receipt = || BackendEvent::Receipt {
@@ -1980,7 +2066,7 @@ pub(super) fn self_read_receipt_replay_does_not_steal_a_newer_badge() {
 /// new unread and keeps its badge and its queue slot.
 #[test]
 pub(super) fn self_read_receipt_keeps_unread_that_arrived_after_the_read() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     for (pid, ts) in [("r1", BASE_TS), ("r2", BASE_TS + 60)] {
@@ -2020,7 +2106,7 @@ pub(super) fn self_read_receipt_keeps_unread_that_arrived_after_the_read() {
 /// earlier ones it was read together with.
 #[test]
 pub(super) fn self_read_receipt_adopts_the_prefix_up_to_the_newest_named() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     for (pid, ts) in [("r1", BASE_TS), ("r2", BASE_TS + 60), ("r3", BASE_TS + 120)] {
@@ -2061,7 +2147,7 @@ pub(super) fn self_read_receipt_adopts_the_prefix_up_to_the_newest_named() {
 /// named messages, not just queued ones.
 #[test]
 pub(super) fn self_read_receipt_clears_a_seeded_badge_with_an_empty_queue() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     for (pid, ts) in [("r1", BASE_TS), ("r2", BASE_TS + 60)] {
@@ -2102,7 +2188,7 @@ pub(super) fn self_read_receipt_resolves_against_the_archive_when_unmirrored() {
     // A JID of this test's own: the harness archive file
     // is shared across the suite's runs in one process.
     const SEED_JID: &str = "556@s.whatsapp.net";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(dm_upsert(SEED_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(SEED_JID);
@@ -2148,7 +2234,7 @@ pub(super) fn self_read_receipt_resolves_against_the_archive_when_unmirrored() {
 /// incoming messages.
 #[test]
 pub(super) fn partner_read_receipt_does_not_clear_unread() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     for (pid, ts) in [("r1", BASE_TS), ("r2", BASE_TS + 60)] {
@@ -2189,7 +2275,7 @@ pub(super) fn partner_read_receipt_does_not_clear_unread() {
 /// as "not carried" (see the next test).
 #[test]
 pub(super) fn informed_upsert_adopts_the_reported_unread_count() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(counted_upsert(4)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(chat_unread(&app), 4, "the reported count lands in the mirror");
@@ -2211,7 +2297,7 @@ pub(super) fn informed_upsert_adopts_the_reported_unread_count() {
 /// directions.
 #[test]
 pub(super) fn arrival_upserts_do_not_reset_the_unread_count() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     // Initial load: an informed upsert reports 2 unread.
     tx.send(counted_upsert(2)).unwrap();
     drain_all(&mut app, &ctx);
@@ -2267,7 +2353,7 @@ pub(super) fn arrival_upserts_do_not_reset_the_unread_count() {
 /// increments on top of the seed.
 #[test]
 pub(super) fn history_seed_and_its_messages_count_unread_once() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = jid_id(CHAT_JID);
     let history_upsert = |unread: u32| {
         BackendEvent::ChatUpsert(LiveChat {
@@ -2332,7 +2418,7 @@ pub(super) fn history_seed_and_its_messages_count_unread_once() {
 /// a history nonzero is adopted outright, not maxed.
 #[test]
 pub(super) fn history_unread_zero_clears_a_mirrored_count() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     // The mirror holds a nonzero count, as seeded from
     // the archive at startup.
     tx.send(counted_upsert(4)).unwrap();
@@ -2376,7 +2462,7 @@ pub(super) fn history_unread_zero_clears_a_mirrored_count() {
 /// the next restart.
 #[test]
 pub(super) fn history_unread_zero_needs_a_carried_fresh_count() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(counted_upsert(4)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(chat_unread(&app), 4);
@@ -2454,7 +2540,7 @@ pub(super) fn history_unread_zero_needs_a_carried_fresh_count() {
 /// archive.
 #[test]
 pub(super) fn stale_history_count_does_not_replace_a_known_one() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(counted_upsert(4)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(chat_unread(&app), 4);
@@ -2501,7 +2587,7 @@ pub(super) fn stale_history_count_does_not_replace_a_known_one() {
 /// into the archive past that gate.
 #[test]
 pub(super) fn stale_activity_does_not_move_the_chat_preview() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let preview_of = |app: &App| {
         app.chatlist
             .chats
@@ -2602,7 +2688,7 @@ pub(super) fn stale_activity_does_not_move_the_chat_preview() {
 /// with the preview the mirror shows, in both orders.
 #[test]
 pub(super) fn batched_stale_upsert_does_not_split_the_preview() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let preview_of = |app: &App| {
         app.chatlist
             .chats
@@ -2681,7 +2767,7 @@ pub(super) fn batched_stale_upsert_does_not_split_the_preview() {
 /// outcome for any stored row that does lag.)
 #[test]
 pub(super) fn stale_upsert_cannot_regress_the_archive_preview_behind_a_send() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let preview_of = |app: &App| {
         app.chatlist
             .chats
@@ -2763,7 +2849,7 @@ pub(super) fn stale_upsert_cannot_regress_the_archive_preview_behind_a_send() {
 /// batch is a different story and must land normally.
 #[test]
 pub(super) fn batched_delete_is_not_undone_by_a_queued_upsert() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = jid_id(CHAT_JID);
     let archived = |app: &App| {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
@@ -2809,7 +2895,7 @@ pub(super) fn batched_delete_is_not_undone_by_a_queued_upsert() {
 /// would be archived after its chat was deleted.
 #[test]
 pub(super) fn batched_delete_is_not_undone_by_a_queued_message() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let stored = |app: &App| {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
@@ -2839,7 +2925,7 @@ pub(super) fn batched_delete_is_not_undone_by_a_queued_message() {
 /// flush.
 #[test]
 pub(super) fn batched_removals_are_not_undone_by_queued_messages() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let stored = |app: &App| {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
@@ -2888,7 +2974,7 @@ pub(super) fn batched_removals_are_not_undone_by_queued_messages() {
 /// from its queued snapshot.
 #[test]
 pub(super) fn a_flag_change_during_a_deferred_flush_survives_it() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     // A queued upsert whose snapshot predates the
@@ -2930,7 +3016,7 @@ pub(super) fn a_flag_change_during_a_deferred_flush_survives_it() {
 /// direct archive write the action already made.
 #[test]
 pub(super) fn a_mark_unread_during_a_deferred_flush_survives_it() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.session.event_batch.chat_upserts.push(LiveChat {
@@ -2967,7 +3053,7 @@ pub(super) fn a_mark_unread_during_a_deferred_flush_survives_it() {
 /// archive it after all.
 #[test]
 pub(super) fn an_expired_message_is_not_archived_by_a_deferred_flush() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let mut msg =
         LiveMessage::text("x1", CHAT_JID, Some("Sender".to_owned()), "secret", BASE_TS, false);
@@ -2996,7 +3082,7 @@ pub(super) fn an_expired_message_is_not_archived_by_a_deferred_flush() {
 /// timer already fired.
 #[test]
 pub(super) fn an_expired_message_trimmed_by_the_flush_is_not_archived_by_it() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let mut msg =
@@ -3048,7 +3134,7 @@ pub(super) fn an_expired_message_trimmed_by_the_flush_is_not_archived_by_it() {
 /// archive as in the mirror.
 #[test]
 pub(super) fn a_star_flip_in_the_clear_batch_decides_the_archive() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let bodies = |app: &App| {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
@@ -3107,7 +3193,7 @@ pub(super) fn a_star_flip_in_the_clear_batch_decides_the_archive() {
 /// the chat had before it.
 #[test]
 pub(super) fn an_own_message_moves_the_archive_preview() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     assert_eq!(store_row(&app).preview, "hello");
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
@@ -3131,7 +3217,7 @@ pub(super) fn an_own_message_moves_the_archive_preview() {
 /// picture and the row keeps its default avatar.
 #[test]
 pub(super) fn a_channel_row_resolves_a_staged_picture() {
-    let (mut app, _tx, ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let mut png = Vec::new();
     image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
         2,
@@ -3155,7 +3241,7 @@ pub(super) fn a_channel_row_resolves_a_staged_picture() {
 /// apply itself, not at a flush.
 #[test]
 pub(super) fn an_own_message_outside_a_batch_persists_the_chat_row() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     assert_eq!(store_row(&app).preview, "hello");
     let msg = LiveMessage::text("s9", CHAT_JID, None, "sent outside a batch", BASE_TS + 50, true);
@@ -3172,7 +3258,7 @@ pub(super) fn an_own_message_outside_a_batch_persists_the_chat_row() {
 /// burst's only event.
 #[test]
 pub(super) fn an_incoming_reupsert_moves_the_archive_preview() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "m1",
@@ -3203,7 +3289,7 @@ pub(super) fn an_incoming_reupsert_moves_the_archive_preview() {
 /// the apply itself, not at a flush.
 #[test]
 pub(super) fn an_incoming_reupsert_outside_a_batch_persists_the_chat_row() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let first = LiveMessage::text(
         "m9",
@@ -3235,7 +3321,7 @@ pub(super) fn an_incoming_reupsert_outside_a_batch_persists_the_chat_row() {
 /// and archive alike.
 #[test]
 pub(super) fn a_batched_delete_of_the_newest_falls_the_preview_back() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "n1",
@@ -3274,7 +3360,7 @@ pub(super) fn a_batched_delete_of_the_newest_falls_the_preview_back() {
 /// to the survivor's words.
 #[test]
 pub(super) fn a_delete_of_the_newest_restores_the_survivors_preview_anatomy() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "o1",
@@ -3324,7 +3410,7 @@ pub(super) fn a_delete_of_the_newest_restores_the_survivors_preview_anatomy() {
 /// text must not stay on the chat list.
 #[test]
 pub(super) fn a_revoke_of_the_newest_message_moves_the_preview_to_the_placeholder() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "r1",
@@ -3362,7 +3448,7 @@ pub(super) fn a_revoke_of_the_newest_message_moves_the_preview_to_the_placeholde
 /// revoked text resurfaces in the chat list.
 #[test]
 pub(super) fn a_refresh_after_a_restart_keeps_the_revoked_placeholder() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
@@ -3436,7 +3522,7 @@ pub(super) fn a_refresh_after_a_restart_keeps_the_revoked_placeholder() {
 /// placeholder from the flag, never the body.
 #[test]
 pub(super) fn a_delete_for_me_beyond_the_mirror_keeps_the_revoked_placeholder() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     {
@@ -3487,7 +3573,7 @@ pub(super) fn a_delete_for_me_beyond_the_mirror_keeps_the_revoked_placeholder() 
 /// pre-edit text through a restart.
 #[test]
 pub(super) fn an_edit_beyond_the_mirror_moves_the_preview() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     {
@@ -3531,7 +3617,7 @@ pub(super) fn an_edit_beyond_the_mirror_moves_the_preview() {
 /// the removed sender's name over the survivor's words.
 #[test]
 pub(super) fn a_group_delete_restores_the_survivors_preview_sender() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.apply_message_upsert(&LiveMessage::text(
@@ -3577,7 +3663,7 @@ pub(super) fn a_group_delete_restores_the_survivors_preview_sender() {
 /// no longer has, and a restart reloads it.
 #[test]
 pub(super) fn an_edit_of_the_newest_message_moves_the_preview() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
         "edit-prev",
@@ -3605,7 +3691,7 @@ pub(super) fn an_edit_of_the_newest_message_moves_the_preview() {
 
 #[test]
 pub(super) fn an_edit_of_a_tied_message_the_preview_does_not_name_keeps_the_preview() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     for (id, body) in [("tie-a", "A body"), ("tie-b", "B body")] {
         tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
@@ -3642,7 +3728,7 @@ pub(super) fn an_edit_of_a_tied_message_the_preview_does_not_name_keeps_the_prev
 
 #[test]
 pub(super) fn an_echo_tied_with_the_newest_keeps_the_preview_after_its_confirmation() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
@@ -3702,7 +3788,7 @@ pub(super) fn an_echo_tied_with_the_newest_keeps_the_preview_after_its_confirmat
 /// arrival's persist.
 #[test]
 pub(super) fn unreported_nonzero_upsert_keeps_the_known_unread_count() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(history_upsert(2)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(chat_unread(&app), 2, "the history seed lands in the mirror");
@@ -3770,7 +3856,7 @@ pub(super) fn unreported_nonzero_upsert_keeps_the_known_unread_count() {
 /// so the stale unreported carry must still restore.
 #[test]
 pub(super) fn equal_stamp_unreported_upsert_keeps_the_known_unread_count() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(history_upsert(2)).unwrap();
     drain_all(&mut app, &ctx);
     for pid in ["u59x-a", "u59x-b"] {
@@ -3829,7 +3915,7 @@ pub(super) fn equal_stamp_unreported_upsert_keeps_the_known_unread_count() {
 /// the preview, in mirror and archive.
 #[test]
 pub(super) fn a_reupsert_of_a_revoked_newest_message_keeps_the_deleted_placeholder() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let upsert = || {
         BackendEvent::MessageUpsert(LiveMessage::text(
@@ -3865,7 +3951,7 @@ pub(super) fn a_reupsert_of_a_revoked_newest_message_keeps_the_deleted_placehold
 /// flush's queued FavoritesSync write.
 #[test]
 pub(super) fn a_favorite_toggle_during_a_deferred_flush_survives_it() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.session.event_batch.favorite_writes.push((CHAT_JID.to_owned(), false));
@@ -3898,7 +3984,7 @@ pub(super) fn a_favorite_toggle_during_a_deferred_flush_survives_it() {
 /// lands in the roster and session.jids.
 #[test]
 pub(super) fn a_favorite_toggle_on_a_not_yet_archived_chat_survives_the_deferred_flush() {
-    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = jid_id(CHAT_JID);
     app.session.event_batch.active = true;
     app.apply_chat_upsert(&LiveChat {
@@ -3945,7 +4031,7 @@ pub(super) fn a_favorite_toggle_on_a_not_yet_archived_chat_survives_the_deferred
 /// LOWER stamp, the memo follows the confirmed row.
 #[test]
 pub(super) fn a_retired_echo_that_sourced_the_preview_keeps_the_confirmed_rows_edits_fresh() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let confirmed_id = crate::live::message_id(CHAT_JID, "proto-P");
@@ -4011,7 +4097,7 @@ pub(super) fn a_retired_echo_that_sourced_the_preview_keeps_the_confirmed_rows_e
 /// until some later upsert moved it.
 #[test]
 pub(super) fn a_confirmed_send_gains_its_time_and_advances_the_chat_row() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
@@ -4062,7 +4148,7 @@ pub(super) fn a_confirmed_send_gains_its_time_and_advances_the_chat_row() {
 /// memo to the new id.
 #[test]
 pub(super) fn a_message_sent_bind_of_the_memo_source_keeps_the_rows_edits_fresh() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let confirmed_id = crate::live::message_id(CHAT_JID, "proto-P");
@@ -4122,7 +4208,7 @@ pub(super) fn a_message_sent_bind_of_the_memo_source_keeps_the_rows_edits_fresh(
 /// its queued write through the expiry purge.
 #[test]
 pub(super) fn a_kept_message_drained_by_an_echo_push_keeps_its_queued_write() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let mut msg =
@@ -4186,7 +4272,7 @@ pub(super) fn a_kept_message_drained_by_an_echo_push_keeps_its_queued_write() {
 /// keep, so the purge takes the bit from the live word.
 #[test]
 pub(super) fn a_keep_after_the_drain_keeps_the_queued_write() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let mut msg =
@@ -4241,7 +4327,7 @@ pub(super) fn a_keep_after_the_drain_keeps_the_queued_write() {
 /// archived row at the deferred flush.
 #[test]
 pub(super) fn a_keep_after_the_drain_keeps_the_archived_flag() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let mut msg =
@@ -4290,7 +4376,7 @@ pub(super) fn a_keep_after_the_drain_keeps_the_archived_flag() {
 /// flush resolves from.
 #[test]
 pub(super) fn a_star_after_the_drain_reaches_the_archive() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let msg = LiveMessage::text(
@@ -4346,7 +4432,7 @@ pub(super) fn a_star_after_the_drain_reaches_the_archive() {
 /// resurrected from the frozen snapshot at the flush.
 #[test]
 pub(super) fn an_unstar_after_the_drain_does_not_resurrect_the_star() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let msg = LiveMessage::text(
@@ -4404,7 +4490,7 @@ pub(super) fn an_unstar_after_the_drain_does_not_resurrect_the_star() {
 /// bit from the frozen snapshot.
 #[test]
 pub(super) fn an_unkeep_after_the_drain_does_not_archive_the_keep_bit() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let mut msg = LiveMessage::text(
@@ -4465,7 +4551,7 @@ pub(super) fn an_unkeep_after_the_drain_does_not_archive_the_keep_bit() {
 /// quote the revoked body again.
 #[test]
 pub(super) fn a_reupsert_of_a_previously_revoked_message_keeps_the_placeholder() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(dm_upsert(CHAT_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
@@ -4509,7 +4595,7 @@ pub(super) fn a_reupsert_of_a_previously_revoked_message_keeps_the_placeholder()
 /// archive.
 #[test]
 pub(super) fn a_trim_during_a_deferred_flush_keeps_survivor_edits_fresh() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.session.event_batch.active = true;
@@ -4600,7 +4686,7 @@ pub(super) fn a_trim_during_a_deferred_flush_keeps_survivor_edits_fresh() {
 /// event arms, which a dead channel can never produce.
 #[test]
 pub(super) fn history_latches_release_when_the_dispatch_fails() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     {
@@ -4638,7 +4724,7 @@ pub(super) fn history_latches_release_when_the_dispatch_fails() {
 /// neither the list mark nor the per-channel info mark.
 #[test]
 pub(super) fn channel_requests_release_when_the_dispatch_fails() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     drop(cmd_rx);
@@ -4657,7 +4743,7 @@ pub(super) fn channel_requests_release_when_the_dispatch_fails() {
 /// are covered by media_fetches_release below).
 #[test]
 pub(super) fn photo_fetch_releases_when_the_dispatch_fails() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(photo_message("fetch-fail-photo", BASE_TS, false)))
         .unwrap();
@@ -4677,7 +4763,7 @@ pub(super) fn photo_fetch_releases_when_the_dispatch_fails() {
 /// settle the same way on a failed dispatch.
 #[test]
 pub(super) fn media_fetches_release_when_the_dispatch_fails() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(sticker_message("fetch-fail-sticker", false))).unwrap();
     tx.send(BackendEvent::MessageUpsert(voice_message("fetch-fail-voice", BASE_TS))).unwrap();
@@ -4714,7 +4800,7 @@ pub(super) fn media_fetches_release_when_the_dispatch_fails() {
 /// frame can ask again.
 #[test]
 pub(super) fn avatar_request_releases_when_the_dispatch_fails() {
-    let (mut app, _tx, ctx, cmd_rx) = live_app();
+    let (mut app, _tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     drop(cmd_rx);
     app.ensure_avatar(&ctx, CHAT_JID);
     assert!(
@@ -4745,7 +4831,7 @@ pub(super) fn seed_open_message(app: &mut App, from_me: bool) -> u64 {
 /// notice.
 #[test]
 pub(super) fn download_releases_when_the_dispatch_fails() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     tx.send(BackendEvent::MessageUpsert(photo_message("dl-1", BASE_TS, false))).unwrap();
     drain_all(&mut app, &ctx);
@@ -4766,7 +4852,7 @@ pub(super) fn download_releases_when_the_dispatch_fails() {
 /// the dispatch (the clear_chat discipline).
 #[test]
 pub(super) fn delete_for_me_waits_for_the_dispatch() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let mid = seed_open_message(&mut app, false);
     {
@@ -4789,7 +4875,7 @@ pub(super) fn delete_for_me_waits_for_the_dispatch() {
 /// tombstone the local row.
 #[test]
 pub(super) fn delete_for_everyone_waits_for_the_dispatch() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let mid = seed_open_message(&mut app, false);
     drop(cmd_rx);
@@ -4802,7 +4888,7 @@ pub(super) fn delete_for_everyone_waits_for_the_dispatch() {
 /// persists no flag to the archive and flips no mirror.
 #[test]
 pub(super) fn star_toggle_waits_for_the_dispatch() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let mid = seed_open_message(&mut app, false);
     drop(cmd_rx);
@@ -4819,14 +4905,14 @@ pub(super) fn star_toggle_waits_for_the_dispatch() {
 /// way.
 #[test]
 pub(super) fn pin_and_keep_toggles_wait_for_the_dispatch() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let mid = seed_open_message(&mut app, false);
     drop(cmd_rx);
     app.toggle_pin_message(mid, backend::PinDuration::Days7);
     let row = app.conversation.conversation.iter().find(|m| m.id == mid).expect("the row stays");
     assert!(!row.pinned, "the mirror pin waits for the dispatch");
-    let (mut app2, tx2, ctx2, cmd_rx2) = live_app();
+    let (mut app2, tx2, ctx2, cmd_rx2, _data_dir_guard) = live_app();
     seed_chat(&mut app2, &tx2, &ctx2);
     let chat_id = jid_id(CHAT_JID);
     let mut msg =
@@ -4846,7 +4932,7 @@ pub(super) fn pin_and_keep_toggles_wait_for_the_dispatch() {
 /// fail do not apply locally.
 #[test]
 pub(super) fn reaction_and_edit_wait_for_the_dispatch() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let mid = seed_open_message(&mut app, true);
     drop(cmd_rx);
@@ -4870,7 +4956,7 @@ pub(super) fn reaction_and_edit_wait_for_the_dispatch() {
 /// EditMessage leaves and the original body stands.
 #[test]
 pub(super) fn editing_an_unsettled_echo_is_refused() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let mid = seed_open_message(&mut app, true);
     let chat_id = jid_id(CHAT_JID);
@@ -4916,7 +5002,7 @@ pub(super) fn editing_an_unsettled_echo_is_refused() {
 /// session's pre-edit body.
 #[test]
 pub(super) fn a_text_edit_snapshot_from_an_ended_session_is_not_spent_by_the_next_session() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let mid = seed_open_message(&mut app, true);
     // Session 1: the edit leaves and parks its rollback
@@ -4956,7 +5042,7 @@ pub(super) fn a_text_edit_snapshot_from_an_ended_session_is_not_spent_by_the_nex
 /// the message back to the crashed run's pre-edit body.
 #[test]
 pub(super) fn a_text_edit_snapshot_from_a_crashed_run_is_not_spent_by_the_restarted_run() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let mid = seed_open_message(&mut app, true);
     // Run 1: the edit leaves and parks its rollback
@@ -5000,7 +5086,7 @@ pub(super) fn a_text_edit_snapshot_from_a_crashed_run_is_not_spent_by_the_restar
 /// maps and flags cross the crash untouched.
 #[test]
 fn a_crash_releases_every_in_flight_snapshot_and_latch() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     // One entry in each snapshot or latch whose
     // settling event belonged to the crashed run.
     app.conversation.pending_reactions.insert(42, Some("👍".to_owned()));
@@ -5113,7 +5199,7 @@ fn a_crash_releases_every_in_flight_snapshot_and_latch() {
 /// before this fix every clear assert below fails.
 #[test]
 fn logout_clears_the_unlinked_accounts_mirrors() {
-    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.apply_status_received(viewed_status("st1", CHAT_JID));
     let mut mine = viewed_status("st2", CHAT_JID);
     mine.from_me = true;
@@ -5179,7 +5265,7 @@ fn logout_clears_the_unlinked_accounts_mirrors() {
 /// wait for their dispatches.
 #[test]
 pub(super) fn chat_actions_wait_for_the_dispatch() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     drop(cmd_rx);
@@ -5200,7 +5286,7 @@ pub(super) fn chat_actions_wait_for_the_dispatch() {
 /// and block wait the same way.
 #[test]
 pub(super) fn more_chat_actions_wait_for_the_dispatch() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     drop(cmd_rx);
@@ -5234,7 +5320,7 @@ pub(super) fn more_chat_actions_wait_for_the_dispatch() {
 /// editor's Save is not disabled for the session.
 #[test]
 pub(super) fn member_label_pending_releases_when_the_dispatch_fails() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.panels.groups.member_label_draft = "Crew".to_owned();
@@ -5249,7 +5335,7 @@ pub(super) fn member_label_pending_releases_when_the_dispatch_fails() {
 /// Busy and a failed dispatch produces none.
 #[test]
 pub(super) fn a_group_picture_dispatch_failure_keeps_the_error() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     drop(cmd_rx);
@@ -5266,7 +5352,7 @@ pub(super) fn a_group_picture_dispatch_failure_keeps_the_error() {
 /// fail arm no pending latch and mark nothing declined.
 #[test]
 pub(super) fn call_actions_release_when_the_dispatch_fails() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.on_incoming_call("call-1", chat_id, false, false);
@@ -5289,7 +5375,7 @@ pub(super) fn call_actions_release_when_the_dispatch_fails() {
 /// occurs in practice.
 #[test]
 pub(super) fn a_foreign_call_changed_keeps_the_action_latch() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.on_incoming_call("call-1", chat_id, false, false);
@@ -5315,7 +5401,7 @@ pub(super) fn a_foreign_call_changed_keeps_the_action_latch() {
 /// first call's card.
 #[test]
 pub(super) fn a_second_call_is_presented_when_the_active_card_clears() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.on_incoming_call("call-1", chat_id, false, false);
@@ -5362,7 +5448,7 @@ pub(super) fn a_second_call_is_presented_when_the_active_card_clears() {
 /// to it.
 #[test]
 pub(super) fn a_call_live_at_a_crash_is_recorded() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.on_incoming_call("call-crash-1", chat_id, false, false);
@@ -5391,7 +5477,7 @@ pub(super) fn a_call_live_at_a_crash_is_recorded() {
 /// teardown.
 #[test]
 pub(super) fn a_call_live_at_logout_is_recorded_in_the_archive() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let dir =
@@ -5451,14 +5537,14 @@ pub(super) fn seed_waiting_call(
 #[test]
 pub(super) fn call_waiting_pending_releases_on_failure() {
     // Leg A: the Admit dispatch never leaves.
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_waiting_call(&mut app, &tx, &ctx);
     drop(cmd_rx);
     app.admit_waiting_user("guest@s.whatsapp.net");
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(call.waiting_queue.is_empty(), "a failed Admit dispatch releases the latch");
     // Leg A, the Deny twin: the dispatch never leaves.
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_waiting_call(&mut app, &tx, &ctx);
     drop(cmd_rx);
     app.deny_waiting_user("guest@s.whatsapp.net");
@@ -5466,7 +5552,7 @@ pub(super) fn call_waiting_pending_releases_on_failure() {
     assert!(call.waiting_queue.is_empty(), "a failed Deny dispatch releases the latch");
     // Leg B: the backend answers the Admit with
     // CallControlFailed.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_waiting_call(&mut app, &tx, &ctx);
     app.admit_waiting_user("guest@s.whatsapp.net");
     let call = app.calls.active.as_ref().expect("the call stands");
@@ -5484,7 +5570,7 @@ pub(super) fn call_waiting_pending_releases_on_failure() {
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(call.waiting_queue.is_empty(), "a backend-rejected Admit releases the latch");
     // Leg B, the Deny twin.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_waiting_call(&mut app, &tx, &ctx);
     app.deny_waiting_user("guest@s.whatsapp.net");
     let call = app.calls.active.as_ref().expect("the call stands");
@@ -5513,7 +5599,7 @@ pub(super) fn call_waiting_pending_releases_on_failure() {
 #[test]
 pub(super) fn a_call_reaction_the_backend_rejects_does_not_stick() {
     // Leg A: the dispatch never leaves.
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -5523,7 +5609,7 @@ pub(super) fn a_call_reaction_the_backend_rejects_does_not_stick() {
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(call.my_reaction.is_none(), "a reaction that never left does not read as chosen");
     // Leg B: the backend answers CallControlFailed.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -5552,7 +5638,7 @@ pub(super) fn a_call_reaction_the_backend_rejects_does_not_stick() {
 /// hold under in-order answers.
 #[test]
 pub(super) fn two_call_reaction_failures_restore_the_original_reaction() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -5596,7 +5682,7 @@ pub(super) fn two_call_reaction_failures_restore_the_original_reaction() {
 /// repainting its Admit and Deny buttons.
 #[test]
 pub(super) fn an_unrelated_call_control_failure_keeps_an_accepted_reaction_and_the_waiting_latch() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_waiting_call(&mut app, &tx, &ctx);
     app.admit_waiting_user("guest@s.whatsapp.net");
     let call = app.calls.active.as_ref().expect("the call stands");
@@ -5629,7 +5715,7 @@ pub(super) fn an_unrelated_call_control_failure_keeps_an_accepted_reaction_and_t
 /// reaction itself never failed.
 #[test]
 pub(super) fn an_unrelated_call_control_failure_keeps_an_accepted_reaction() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -5659,7 +5745,7 @@ pub(super) fn an_unrelated_call_control_failure_keeps_an_accepted_reaction() {
 /// the backend rejected.
 #[test]
 pub(super) fn a_roster_snapshot_does_not_settle_an_unconfirmed_hand_flip() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -5764,7 +5850,7 @@ pub(super) fn click_call_disc(app: &mut App, ctx: &egui::Context, at: egui::Pos2
 /// cannot correct it.
 #[test]
 pub(super) fn a_mute_failure_after_a_speaker_toggle_restores_mute_off() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -5810,7 +5896,7 @@ pub(super) fn a_mute_failure_after_a_speaker_toggle_restores_mute_off() {
 /// unanswered reaction stands.
 #[test]
 pub(super) fn a_first_failed_call_control_reverts_itself_not_the_newest_send() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-216", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-216", backend::CallPhase::Active, 0, None)).unwrap();
@@ -5850,7 +5936,7 @@ pub(super) fn a_first_failed_call_control_reverts_itself_not_the_newest_send() {
 /// send's later rejection then restores nothing.
 #[test]
 pub(super) fn a_roster_snapshot_does_not_settle_a_pending_video_toggle() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-217a", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-217a", backend::CallPhase::Active, 0, None)).unwrap();
@@ -5892,7 +5978,7 @@ pub(super) fn a_roster_snapshot_does_not_settle_a_pending_video_toggle() {
 /// nothing.
 #[test]
 pub(super) fn a_video_state_event_does_not_settle_a_pending_hand_flip() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-217b", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-217b", backend::CallPhase::Active, 0, None)).unwrap();
@@ -5925,7 +6011,7 @@ pub(super) fn a_video_state_event_does_not_settle_a_pending_hand_flip() {
 /// from authoritative data, so the rollback strands.
 #[test]
 pub(super) fn a_video_failure_with_a_hand_raise_in_flight_keeps_the_hand_raised() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-217c", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-217c", backend::CallPhase::Active, 0, None)).unwrap();
@@ -5973,7 +6059,7 @@ pub(super) fn a_video_failure_with_a_hand_raise_in_flight_keeps_the_hand_raised(
 /// reaction sent after it.
 #[test]
 pub(super) fn a_stale_waiting_snapshot_does_not_spend_the_admits_failure() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_waiting_call(&mut app, &tx, &ctx);
     app.admit_waiting_user("guest@s.whatsapp.net");
     let call = app.calls.active.as_ref().expect("the call stands");
@@ -6014,7 +6100,7 @@ pub(super) fn a_stale_waiting_snapshot_does_not_spend_the_admits_failure() {
 /// rolls back a mute the backend holds.
 #[test]
 pub(super) fn an_audio_failure_does_not_roll_back_a_confirmed_mute() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-219a", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-219a", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6061,7 +6147,7 @@ pub(super) fn an_audio_failure_does_not_roll_back_a_confirmed_mute() {
 /// backup, and no later event corrects it.
 #[test]
 pub(super) fn a_mute_failure_after_a_speaker_confirmation_keeps_the_confirmed_speaker() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-219b", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-219b", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6109,7 +6195,7 @@ pub(super) fn a_mute_failure_after_a_speaker_confirmation_keeps_the_confirmed_sp
 /// invite it had nothing to do with.
 #[test]
 pub(super) fn a_rejected_call_invite_does_not_roll_back_an_accepted_reaction() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-220", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-220", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6143,7 +6229,7 @@ pub(super) fn a_rejected_call_invite_does_not_roll_back_an_accepted_reaction() {
 /// that never left.
 #[test]
 pub(super) fn a_call_invite_that_never_left_keeps_the_picker_open() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-220b", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-220b", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6165,7 +6251,7 @@ pub(super) fn a_call_invite_that_never_left_keeps_the_picker_open() {
 #[test]
 pub(super) fn a_mute_toggle_on_a_dead_channel_does_not_flip() {
     // The Mute disc: the action row's first disc.
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6180,7 +6266,7 @@ pub(super) fn a_mute_toggle_on_a_dead_channel_does_not_flip() {
     assert!(call.mute_queue.is_empty(), "no mute backup arms when nothing left");
     // The Speaker disc: the action row's second disc, on
     // a fresh app.
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6204,7 +6290,7 @@ pub(super) fn a_mute_toggle_on_a_dead_channel_does_not_flip() {
 /// produce.
 #[test]
 pub(super) fn call_video_and_hand_toggles_wait_for_the_dispatch() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6232,7 +6318,7 @@ pub(super) fn call_video_and_hand_toggles_wait_for_the_dispatch() {
 #[test]
 pub(super) fn a_failed_member_fetch_for_a_call_can_be_retried() {
     const GROUP_JID: &str = "120363412811529147@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::ChatUpsert(LiveChat {
         jid: GROUP_JID.to_owned(),
         title: "Group".to_owned(),
@@ -6280,7 +6366,7 @@ pub(super) fn a_failed_member_fetch_for_a_call_can_be_retried() {
 #[test]
 pub(super) fn double_mute_toggle_rejected_twice_keeps_the_call_unmuted() {
     // Control: one toggle, one failure, the flip reverts.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6306,7 +6392,7 @@ pub(super) fn double_mute_toggle_rejected_twice_keeps_the_call_unmuted() {
     assert!(!call.muted, "control: the single rejected mute reverts");
     assert!(call.mute_queue.is_empty(), "control: the single failure spends the backup");
     // The double toggle: two sends, no answer in between.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6362,7 +6448,7 @@ pub(super) fn double_mute_toggle_rejected_twice_keeps_the_call_unmuted() {
 #[test]
 pub(super) fn double_video_toggle_rejected_twice_keeps_video_off() {
     // Control: one toggle, one failure, the flip reverts.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), true, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6384,7 +6470,7 @@ pub(super) fn double_video_toggle_rejected_twice_keeps_video_off() {
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(!call.video_local, "control: the single rejected video flip reverts");
     // The double toggle: two sends, no answer in between.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), true, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6436,7 +6522,7 @@ pub(super) fn double_video_toggle_rejected_twice_keeps_video_off() {
 #[test]
 pub(super) fn double_hand_toggle_rejected_twice_keeps_the_hand_down() {
     // Control: one toggle, one failure, the flip reverts.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, true);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6458,7 +6544,7 @@ pub(super) fn double_hand_toggle_rejected_twice_keeps_the_hand_down() {
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(!call.hand_raised, "control: the single rejected hand flip reverts");
     // The double toggle: two sends, no answer in between.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, true);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6510,7 +6596,7 @@ pub(super) fn double_hand_toggle_rejected_twice_keeps_the_hand_down() {
 #[test]
 pub(super) fn failed_first_reaction_does_not_roll_back_its_replacement() {
     // Control: one send, one failure, the reaction clears.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6528,7 +6614,7 @@ pub(super) fn failed_first_reaction_does_not_roll_back_its_replacement() {
     assert!(call.my_reaction.is_none(), "control: the single rejected reaction clears");
     // The superseded send: a second reaction lands before
     // the first send's answer.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6574,7 +6660,7 @@ pub(super) fn failed_first_reaction_does_not_roll_back_its_replacement() {
 pub(super) fn video_confirmations_for_two_toggles_settle_the_video_half() {
     // Control: one toggle, its matching confirmation
     // settles the video half.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), true, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6593,7 +6679,7 @@ pub(super) fn video_confirmations_for_two_toggles_settle_the_video_half() {
         "control: the single confirmation settles the VideoHand entry"
     );
     // Two toggles in flight, confirmations in send order.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), true, false);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6638,7 +6724,7 @@ pub(super) fn video_confirmations_for_two_toggles_settle_the_video_half() {
 #[test]
 pub(super) fn failed_admit_for_one_user_keeps_another_users_admit_latched() {
     // Control: one admit, its failure releases its latch.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_waiting_call(&mut app, &tx, &ctx);
     app.admit_waiting_user("a@s.whatsapp.net");
     let call = app.calls.active.as_ref().expect("the call stands");
@@ -6661,7 +6747,7 @@ pub(super) fn failed_admit_for_one_user_keeps_another_users_admit_latched() {
     );
     // Two users in flight: the second admit overwrites
     // the latch while the first is unanswered.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_waiting_call(&mut app, &tx, &ctx);
     app.admit_waiting_user("a@s.whatsapp.net");
     app.admit_waiting_user("b@s.whatsapp.net");
@@ -6706,7 +6792,7 @@ pub(super) fn failed_admit_for_one_user_keeps_another_users_admit_latched() {
 /// live-call branch returns on a call-id mismatch.
 #[test]
 pub(super) fn a_call_with_unsettled_controls_does_not_survive_session_end() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, true);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6749,7 +6835,7 @@ pub(super) fn a_call_with_unsettled_controls_does_not_survive_session_end() {
 /// call the same way the session-end leg does.
 #[test]
 pub(super) fn a_call_with_unsettled_controls_does_not_survive_a_backend_crash() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.on_incoming_call("call-1", jid_id(CHAT_JID), false, true);
     tx.send(call_changed("call-1", backend::CallPhase::Active, 0, None)).unwrap();
@@ -6775,7 +6861,7 @@ pub(super) fn a_call_with_unsettled_controls_does_not_survive_a_backend_crash() 
 
 #[test]
 pub(super) fn a_call_link_create_in_flight_at_session_end_releases_the_busy_flag() {
-    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.start_call_link_create();
     assert!(app.calls.link_busy, "control: the dispatch left");
     app.end_live_session();
@@ -6784,7 +6870,7 @@ pub(super) fn a_call_link_create_in_flight_at_session_end_releases_the_busy_flag
 
 #[test]
 pub(super) fn a_call_link_create_in_flight_at_a_crash_releases_the_busy_flag() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     app.start_call_link_create();
     assert!(app.calls.link_busy, "control: the dispatch left");
@@ -6798,7 +6884,7 @@ pub(super) fn a_call_link_create_in_flight_at_a_crash_releases_the_busy_flag() {
 /// no association, on a chat or on a message.
 #[test]
 pub(super) fn label_toggles_wait_for_the_dispatch() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let mid = seed_open_message(&mut app, false);
@@ -6821,7 +6907,7 @@ pub(super) fn label_toggles_wait_for_the_dispatch() {
 /// callers run every frame while their surfaces paint.
 #[test]
 pub(super) fn a_failed_business_profile_fetch_is_not_redispatched() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     app.ensure_business_profile(CHAT_JID);
     assert!(cmd_rx.try_recv().is_ok(), "control: the first ensure dispatches");
     app.apply_business_profile_fetch_failed(CHAT_JID.to_owned(), "boom".to_owned());
@@ -6838,7 +6924,7 @@ pub(super) fn a_failed_business_profile_fetch_is_not_redispatched() {
 /// not duplicate its products.
 #[test]
 pub(super) fn a_duplicate_first_catalog_page_does_not_duplicate_products() {
-    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
     let product = backend::LiveProduct {
         id: "p1".to_owned(),
         name: Some("Thing".to_owned()),
@@ -6861,7 +6947,7 @@ pub(super) fn a_duplicate_first_catalog_page_does_not_duplicate_products() {
 /// load-more row painted: it is that page's retry.
 #[test]
 pub(super) fn a_failed_second_page_on_an_empty_catalog_keeps_its_load_more() {
-    let (mut app, _tx, ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let hidden = backend::LiveProduct {
         id: "p1".to_owned(),
         name: Some("Hidden".to_owned()),
@@ -6910,7 +6996,7 @@ pub(super) fn a_failed_second_page_on_an_empty_catalog_keeps_its_load_more() {
 /// failure lands as the catalog's failure text.
 #[test]
 pub(super) fn a_catalog_dispatch_failure_releases_the_loading_flag() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     let visible = backend::LiveProduct {
         id: "p1".to_owned(),
         name: Some("Thing".to_owned()),
@@ -6946,7 +7032,7 @@ pub(super) fn a_catalog_dispatch_failure_releases_the_loading_flag() {
 /// latch and stays.
 #[test]
 pub(super) fn media_fetches_in_flight_at_session_end_are_released_and_refetchable() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(photo_message("ph-1", BASE_TS, false))).unwrap();
     tx.send(BackendEvent::MessageUpsert(photo_message("ph-2", BASE_TS + 1, false))).unwrap();
@@ -7052,7 +7138,7 @@ pub(super) fn media_fetches_in_flight_at_session_end_are_released_and_refetchabl
     // its deterministic message id, and the fetch asks
     // again instead of early-returning on the stranded
     // entry.
-    let (mut app2, tx2, _ctx2, cmd_rx2) = live_app();
+    let (mut app2, tx2, _ctx2, cmd_rx2, _data_dir_guard) = live_app();
     app.session.live = app2.session.live.take();
     make_real(&mut app);
     tx2.send(BackendEvent::MessageUpsert(photo_message("ph-1", BASE_TS, false))).unwrap();
@@ -7077,7 +7163,7 @@ pub(super) fn media_fetches_in_flight_at_session_end_are_released_and_refetchabl
 /// a Failed entry stays.
 #[test]
 pub(super) fn media_fetches_in_flight_at_a_crash_are_released_and_refetchable() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     make_real(&mut app);
     tx.send(BackendEvent::MessageUpsert(photo_message("ph-1", BASE_TS, false))).unwrap();
     tx.send(BackendEvent::MessageUpsert(photo_message("ph-2", BASE_TS + 1, false))).unwrap();
@@ -7196,7 +7282,7 @@ pub(super) fn media_fetches_in_flight_at_a_crash_are_released_and_refetchable() 
 /// re-asked in the next session.
 #[test]
 pub(super) fn a_synced_sticker_fetch_in_flight_at_session_end_is_reasked_in_the_next_session() {
-    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
     make_real(&mut app);
     // Session 1: the fetch leaves and stays in flight,
     // staged exactly as the picker stages it after a
@@ -7223,7 +7309,7 @@ pub(super) fn a_synced_sticker_fetch_in_flight_at_session_end_is_reasked_in_the_
     // guard passes for the hash again (no texture, no
     // bytes, not in flight, not failed), so its tile
     // re-asks instead of resting on the stranded mark.
-    let (mut app2, _tx2, _ctx2, _cmd_rx2) = live_app();
+    let (mut app2, _tx2, _ctx2, _cmd_rx2, _data_dir_guard) = live_app();
     app.session.live = app2.session.live.take();
     assert!(
         app.conversation.picker.synced_sticker_textures.get("a22-sticker-hash").is_none()
@@ -7238,7 +7324,7 @@ pub(super) fn a_synced_sticker_fetch_in_flight_at_session_end_is_reasked_in_the_
 /// session-end test above.
 #[test]
 pub(super) fn a_synced_sticker_fetch_in_flight_at_a_crash_is_reasked_in_the_restarted_run() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     make_real(&mut app);
     app.conversation.picker.synced_sticker_fetching.insert("a22-sticker-hash".to_owned());
     assert!(
@@ -7270,7 +7356,7 @@ pub(super) fn a_synced_sticker_fetch_in_flight_at_a_crash_is_reasked_in_the_rest
 /// boundary; the failure latches are not touched here.
 #[test]
 pub(super) fn business_profile_fetches_in_flight_at_session_end_are_released_and_refetchable() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     // Session 1: both profile fetches leave and stay in
     // flight; another chat's recorded failure latched
     // earlier and is staged as the preservation control.
@@ -7316,7 +7402,7 @@ pub(super) fn business_profile_fetches_in_flight_at_session_end_are_released_and
     );
     // Session 2 in the same app run: both ensures ask
     // again instead of gating on the stranded marks.
-    let (mut app2, _tx2, _ctx2, cmd_rx2) = live_app();
+    let (mut app2, _tx2, _ctx2, cmd_rx2, _data_dir_guard) = live_app();
     app.session.live = app2.session.live.take();
     app.ensure_business_profile(CHAT_JID);
     app.ensure_own_business_profile();
@@ -7337,7 +7423,7 @@ pub(super) fn business_profile_fetches_in_flight_at_session_end_are_released_and
 /// session-end test above.
 #[test]
 pub(super) fn business_profile_fetches_in_flight_at_a_crash_are_released_and_refetchable() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     app.ensure_business_profile(CHAT_JID);
     app.ensure_own_business_profile();
     app.panels
@@ -7406,7 +7492,7 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
     const OTHER_JID: &str = "555@s.whatsapp.net";
     const IMAGE_URL: &str = "https://example.test/p1.jpg";
     const FAILED_URL: &str = "https://example.test/p2.jpg";
-    let (mut app, _tx, ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let visible = backend::LiveProduct {
         id: "p1".to_owned(),
         name: Some("Thing".to_owned()),
@@ -7510,7 +7596,7 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
     // Session 2 in the same app run: the catalog paint
     // asks for the released image again instead of
     // early-returning on the stranded entry.
-    let (mut app2, _tx2, _ctx2, _cmd_rx2) = live_app();
+    let (mut app2, _tx2, _ctx2, _cmd_rx2, _data_dir_guard) = live_app();
     app.session.live = app2.session.live.take();
     let tokens = app.tokens();
     let mut commands: Vec<BackendCommand> = Vec::new();
@@ -7557,7 +7643,7 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
 /// on reopen, and the leg is never re-asked.
 #[test]
 pub(super) fn a_collections_fetch_in_flight_at_session_end_is_reasked_on_reopen() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     // Session 1: opening the catalog for a chat with no
     // entry dispatches the page and collections fetches
     // together (the opener's missing-entry plan, in its
@@ -7597,7 +7683,7 @@ pub(super) fn a_collections_fetch_in_flight_at_session_end_is_reasked_on_reopen(
     // Session 2 in the same app run: a fresh harness
     // session on the same app, exactly as the shipped
     // session-end tests install it.
-    let (mut app2, _tx2, _ctx2, cmd_rx2) = live_app();
+    let (mut app2, _tx2, _ctx2, cmd_rx2, _data_dir_guard) = live_app();
     app.session.live = app2.session.live.take();
     // Reopen leg: the opener follows the state's fetch
     // plan, queueing a collections command only when the
@@ -7627,7 +7713,7 @@ pub(super) fn a_collections_fetch_in_flight_at_session_end_is_reasked_on_reopen(
 /// session-end test above.
 #[test]
 pub(super) fn a_collections_fetch_in_flight_at_a_crash_is_reasked_in_the_restarted_run() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     app.dispatch_dock_commands(vec![
         BackendCommand::FetchCollections { chat_jid: CHAT_JID.to_owned() },
         BackendCommand::FetchCatalog { chat_jid: CHAT_JID.to_owned(), after: None },
@@ -7687,7 +7773,7 @@ pub(super) fn a_collections_fetch_in_flight_at_a_crash_is_reasked_in_the_restart
 /// form again.
 #[test]
 pub(super) fn pair_code_shown_resets_when_the_link_completes() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.pair_code_shown = true;
     tx.send(BackendEvent::PairCode { code: "12345678".to_owned() }).unwrap();
     tx.send(BackendEvent::Connected { account: "Ada".to_owned() }).unwrap();
@@ -7702,7 +7788,7 @@ pub(super) fn pair_code_shown_resets_when_the_link_completes() {
 #[test]
 pub(super) fn a_failed_pair_code_request_returns_the_panel_to_the_number_form() {
     // Error leg: the backend refused the dispatched request.
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.pair_mode = crate::state::PairMode::Code;
     app.session.pair_code_shown = true;
     {
@@ -7730,7 +7816,7 @@ pub(super) fn a_failed_pair_code_request_returns_the_panel_to_the_number_form() 
 /// the window.
 #[test]
 pub(super) fn connect_column_fits_the_minimum_window() {
-    let (mut app, _tx, ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     {
         let session = app.session.live.as_mut().unwrap();
         session.status = crate::live::LinkStatus::WaitingQr;
@@ -7787,7 +7873,7 @@ pub(super) fn connect_column_fits_the_minimum_window() {
 /// its star at the flush.
 #[test]
 pub(super) fn a_starred_message_drained_by_an_echo_push_keeps_its_star_at_the_flush() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let msg =
@@ -7835,7 +7921,7 @@ pub(super) fn a_starred_message_drained_by_an_echo_push_keeps_its_star_at_the_fl
 /// wrap to 0 in release).
 #[test]
 pub(super) fn an_arrival_at_a_max_unread_count_saturates_the_badge() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(history_upsert_varied(u32::MAX, BASE_TS, true)).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(chat_unread(&app), u32::MAX, "the wire count is adopted verbatim");
@@ -7860,7 +7946,7 @@ pub(super) fn an_arrival_at_a_max_unread_count_saturates_the_badge() {
 /// row's later edits must still move the preview.
 #[test]
 pub(super) fn a_duplicate_collapse_of_the_memo_source_keeps_the_confirmed_rows_edits_fresh() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let confirmed_id = message_id(CHAT_JID, "proto-P");
@@ -7945,7 +8031,7 @@ pub(super) fn a_duplicate_collapse_of_the_memo_source_keeps_the_confirmed_rows_e
 /// moves correctly even on the unmodified tree.
 #[test]
 pub(super) fn a_duplicate_collapse_at_a_tied_stamp_keeps_the_confirmed_rows_edits_fresh() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let confirmed_id = message_id(CHAT_JID, "proto-P");
@@ -7992,7 +8078,7 @@ pub(super) fn a_duplicate_collapse_at_a_tied_stamp_keeps_the_confirmed_rows_edit
 /// row's next upsert must still move the preview.
 #[test]
 pub(super) fn a_receipt_collapse_of_the_memo_source_keeps_the_confirmed_rows_edits_fresh() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let confirmed_id = message_id(CHAT_JID, "proto-P");
@@ -8070,7 +8156,7 @@ pub(super) fn a_receipt_collapse_of_the_memo_source_keeps_the_confirmed_rows_edi
 /// the row paints "Photo This message was deleted".
 #[test]
 pub(super) fn a_revoked_media_message_drops_its_preview_media_label() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let mut live = LiveMessage::text(
@@ -8122,7 +8208,7 @@ pub(super) fn a_revoked_media_message_drops_its_preview_media_label() {
 
 #[test]
 pub(super) fn a_paged_chat_keeps_the_preview_rules_past_the_retention_window() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     // A paged chat's mirror retains its whole history:
@@ -8192,7 +8278,7 @@ pub(super) fn a_paged_chat_keeps_the_preview_rules_past_the_retention_window() {
 
 #[test]
 pub(super) fn a_delete_for_me_beyond_the_mirror_falls_the_preview_back_to_the_archive() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     {
@@ -8234,7 +8320,7 @@ pub(super) fn a_delete_for_me_beyond_the_mirror_falls_the_preview_back_to_the_ar
 
 #[test]
 pub(super) fn a_clear_beyond_the_mirror_empties_the_preview() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     {
@@ -8268,7 +8354,7 @@ pub(super) fn a_clear_beyond_the_mirror_empties_the_preview() {
 /// still holds, not against the stamp.
 #[test]
 pub(super) fn an_edit_of_the_surviving_newest_moves_the_preview_after_a_delete() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     app.apply_message_upsert(&LiveMessage::text(
@@ -8309,7 +8395,7 @@ pub(super) fn an_edit_of_the_surviving_newest_moves_the_preview_after_a_delete()
 /// count ever covered it.
 #[test]
 pub(super) fn history_message_in_an_unseeded_chat_still_increments() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let mut msg =
         LiveMessage::text("h1", CHAT_JID, Some("Sender".to_owned()), "backfilled", BASE_TS, false);
@@ -8327,7 +8413,7 @@ pub(super) fn history_message_in_an_unseeded_chat_still_increments() {
 /// shown to other people. With the toggle on, both go out.
 #[test]
 pub(super) fn engagement_sends_the_read_patch_with_or_without_receipts() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let arrival = |pid: &str, ts: i64| {
@@ -8404,7 +8490,7 @@ pub(super) fn engagement_sends_the_read_patch_with_or_without_receipts() {
 /// patch, and send no MarkAsRead at all.
 #[test]
 pub(super) fn engagement_clears_a_seeded_badge_with_an_empty_receipt_queue() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     tx.send(counted_upsert(281)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHAT_JID);
@@ -8442,7 +8528,7 @@ pub(super) fn engagement_clears_a_seeded_badge_with_an_empty_receipt_queue() {
 #[test]
 pub(super) fn engagement_clears_a_seeded_group_badge_with_an_empty_receipt_queue() {
     const GROUP_JID: &str = "120363412811529147@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::ChatUpsert(LiveChat {
         jid: GROUP_JID.to_owned(),
         title: "Group".to_owned(),
@@ -8500,7 +8586,7 @@ pub(super) fn engagement_clears_a_seeded_group_badge_with_an_empty_receipt_queue
 /// following the moved selection aside).
 #[test]
 pub(super) fn server_chat_deleted_removes_the_chat_everywhere() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     tx.send(arrival_upsert_jid(OTHER_JID)).unwrap();
     let chat_id = jid_id(CHAT_JID);
@@ -8567,7 +8653,7 @@ pub(super) fn server_chat_deleted_removes_the_chat_everywhere() {
 /// takes the rest. Nothing is sent back at any point.
 #[test]
 pub(super) fn server_chat_cleared_empties_messages_but_keeps_the_chat() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     // Settings the clear must not disturb, set the way the
@@ -8693,7 +8779,7 @@ fn seed_media_files(chat_jid: &str, message_id: &str) -> (std::path::PathBuf, st
 /// files, like its row.
 #[test]
 pub(super) fn server_chat_cleared_removes_unmirrored_rows_media_files() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     for (pid, body, ts) in [("u1", "plain", BASE_TS), ("u2", "starred", BASE_TS + 60)] {
@@ -8770,7 +8856,7 @@ pub(super) fn server_chat_cleared_removes_unmirrored_rows_media_files() {
 /// back.
 #[test]
 pub(super) fn server_message_deleted_for_me_removes_exactly_that_message() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     for (pid, body, ts) in
@@ -8855,7 +8941,7 @@ pub(super) fn server_message_deleted_for_me_removes_exactly_that_message() {
 /// archive/pin through upserts keep working.
 #[test]
 pub(super) fn informed_upsert_still_lands() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
 
     tx.send(state_upsert(true, true)).unwrap();
@@ -8872,7 +8958,7 @@ pub(super) fn informed_upsert_still_lands() {
 /// link call.
 #[test]
 pub(super) fn a_call_link_join_on_a_dead_channel_arms_no_outgoing_link() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     drop(cmd_rx);
     app.join_call_link("https://call.whatsapp.com/dead-channel", false);
@@ -8898,7 +8984,7 @@ pub(super) fn a_call_link_join_on_a_dead_channel_arms_no_outgoing_link() {
 /// in the reopen fetch plan.
 #[test]
 pub(super) fn a_collections_dispatch_failure_is_recorded_and_retried_on_reopen() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     let visible = backend::LiveProduct {
         id: "p1".to_owned(),
         name: Some("Thing".to_owned()),
@@ -8933,7 +9019,7 @@ pub(super) fn a_collections_dispatch_failure_is_recorded_and_retried_on_reopen()
 /// armed, the way the catalog leg does.
 #[test]
 pub(super) fn a_product_image_dispatch_failure_releases_the_loading_state() {
-    let (mut app, _tx, ctx, cmd_rx) = live_app();
+    let (mut app, _tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     const IMAGE_URL: &str = "https://example.test/p1.jpg";
     let visible = backend::LiveProduct {
         id: "p1".to_owned(),
@@ -8996,7 +9082,7 @@ pub(super) fn a_product_image_dispatch_failure_releases_the_loading_state() {
 /// Loading: the dialog settles to Failed.
 #[test]
 pub(super) fn an_order_details_dispatch_failure_does_not_strand_the_dialog_loading() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let mut order =
         LiveMessage::text("ord-1", CHAT_JID, Some("Sender".to_owned()), "", BASE_TS, false);
@@ -9029,7 +9115,7 @@ pub(super) fn an_order_details_dispatch_failure_does_not_strand_the_dialog_loadi
 /// Loading.
 #[test]
 pub(super) fn poster_fetch_releases_when_the_dispatch_fails() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     make_real(&mut app);
     let mut live = video_message("vid-p", BASE_TS, false, false);
     live.poster_ref = Some(backend::PosterRef {
@@ -9057,7 +9143,7 @@ pub(super) fn poster_fetch_releases_when_the_dispatch_fails() {
 /// is made real first: a fake session never fetches.
 #[test]
 pub(super) fn a_verified_name_fetch_on_a_dead_channel_keeps_the_identity_unchecked() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     make_real(&mut app);
     drop(cmd_rx);
     app.ensure_verified_name(CHAT_JID);
@@ -9076,7 +9162,7 @@ pub(super) fn a_verified_name_fetch_on_a_dead_channel_keeps_the_identity_uncheck
 #[test]
 pub(super) fn a_reported_messages_fetch_on_a_dead_channel_keeps_the_chat_unrequested() {
     const GROUP_JID: &str = "120363001234567892@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     app.panels.groups.own_admin.insert(chat_id, true);
     app.chatlist.selected_chat = chat_id;
@@ -9108,7 +9194,7 @@ pub(super) fn a_reported_messages_fetch_on_a_dead_channel_keeps_the_chat_unreque
 pub(super) fn a_group_info_save_on_a_dead_channel_files_no_pending_snapshot_and_cannot_poison_the_next_save(
 ) {
     const GROUP_JID: &str = "120363001234567893@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     app.panels.group_subject_edit = "Alpha".to_owned();
     app.panels.group_desc_edit = String::new();
@@ -9191,7 +9277,7 @@ pub(super) fn seed_group_chat_c18(
 /// command that never left can never produce.
 #[test]
 pub(super) fn a_clear_chat_on_a_dead_channel_arms_no_pending_clear() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     drop(cmd_rx);
@@ -9212,7 +9298,7 @@ pub(super) fn a_clear_chat_on_a_dead_channel_arms_no_pending_clear() {
 /// the clear above.
 #[test]
 pub(super) fn a_delete_chat_on_a_dead_channel_arms_no_pending_delete() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     drop(cmd_rx);
@@ -9229,7 +9315,7 @@ pub(super) fn a_delete_chat_on_a_dead_channel_arms_no_pending_delete() {
 /// left.
 #[test]
 pub(super) fn a_read_receipts_toggle_on_a_dead_channel_keeps_the_known_value() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     assert!(app.settings.read_receipts, "control: receipts start on");
     drop(cmd_rx);
     app.set_read_receipts(false);
@@ -9243,7 +9329,7 @@ pub(super) fn a_read_receipts_toggle_on_a_dead_channel_keeps_the_known_value() {
 /// already holds, so it is driven directly.
 #[test]
 pub(super) fn a_link_previews_handover_on_a_dead_channel_stays_unsynced() {
-    let (mut app, _tx, ctx, cmd_rx) = live_app();
+    let (mut app, _tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     app.settings.link_previews = true;
     assert_eq!(app.settings.link_previews_synced, None, "control: the session is untold");
     drop(cmd_rx);
@@ -9261,7 +9347,7 @@ pub(super) fn a_link_previews_handover_on_a_dead_channel_stays_unsynced() {
 #[test]
 pub(super) fn a_group_member_fetch_on_a_dead_channel_keeps_the_chat_unrequested() {
     const GROUP_JID: &str = "120363001234567891@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     app.chatlist.selected_chat = chat_id;
     drop(cmd_rx);
@@ -9283,7 +9369,7 @@ pub(super) fn a_group_member_fetch_on_a_dead_channel_keeps_the_chat_unrequested(
 #[test]
 pub(super) fn a_member_fetch_from_an_ended_session_does_not_suppress_the_next_sessions_fetch() {
     const GROUP_JID: &str = "120363001234567893@g.us";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     app.chatlist.selected_chat = chat_id;
     app.sync_presence_watch();
@@ -9335,7 +9421,7 @@ pub(super) fn a_member_fetch_from_an_ended_session_does_not_suppress_the_next_se
 #[test]
 pub(super) fn a_member_fetch_from_a_crashed_run_does_not_suppress_the_restarted_runs_fetch() {
     const GROUP_JID: &str = "120363001234567893@g.us";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     app.chatlist.selected_chat = chat_id;
     app.sync_presence_watch();
@@ -9391,7 +9477,7 @@ pub(super) fn a_member_fetch_from_a_crashed_run_does_not_suppress_the_restarted_
 /// status-privacy ask on a dispatch that never left.
 #[test]
 pub(super) fn a_status_privacy_ask_on_a_dead_channel_stays_unasked() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     drop(cmd_rx);
     let mut map = std::collections::BTreeMap::new();
     map.insert("profilephoto".to_owned(), "all".to_owned());
@@ -9405,7 +9491,7 @@ pub(super) fn a_status_privacy_ask_on_a_dead_channel_stays_unasked() {
 
 #[test]
 pub(super) fn a_qr_expiry_while_a_pair_code_is_on_screen_keeps_the_code_panel() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.pair_mode = crate::state::PairMode::Code;
     app.session.pair_code_shown = true;
     {
@@ -9431,7 +9517,7 @@ pub(super) fn a_qr_expiry_while_a_pair_code_is_on_screen_keeps_the_code_panel() 
 
 #[test]
 pub(super) fn a_ban_while_a_pair_code_is_on_screen_clears_the_code_panel() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.pair_mode = crate::state::PairMode::Code;
     app.session.pair_code_shown = true;
     {
@@ -9453,7 +9539,7 @@ pub(super) fn a_ban_while_a_pair_code_is_on_screen_clears_the_code_panel() {
 
 #[test]
 pub(super) fn a_logout_while_a_pair_code_is_on_screen_resets_the_latch_for_the_next_session() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.pair_mode = crate::state::PairMode::Code;
     app.session.pair_code_shown = true;
     {
@@ -9474,7 +9560,7 @@ pub(super) fn a_logout_while_a_pair_code_is_on_screen_resets_the_latch_for_the_n
 
 #[test]
 pub(super) fn a_presence_subscribe_on_a_dead_channel_does_not_arm_the_watch() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     tx.send(dm_upsert(CHAT_JID)).unwrap();
     drain_all(&mut app, &ctx);
     // The drain can legitimately arm the watch on its own:
@@ -9501,7 +9587,7 @@ pub(super) fn a_presence_subscribe_on_a_dead_channel_does_not_arm_the_watch() {
 #[test]
 pub(super) fn a_second_group_info_save_before_the_first_confirms_applies_the_second_subject() {
     const GROUP_JID: &str = "120363001234567893@g.us";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     app.panels.group_subject_edit = "Alpha".to_owned();
     app.panels.group_desc_edit = String::new();
@@ -9537,7 +9623,7 @@ pub(super) fn a_second_group_info_save_before_the_first_confirms_applies_the_sec
 #[test]
 pub(super) fn a_group_info_failure_for_the_first_of_two_saves_does_not_strand_the_second() {
     const GROUP_JID: &str = "120363001234567893@g.us";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     app.panels.group_subject_edit = "Alpha".to_owned();
     app.panels.group_desc_edit = String::new();
@@ -9581,7 +9667,7 @@ pub(super) fn a_group_info_failure_for_the_first_of_two_saves_does_not_strand_th
 #[test]
 pub(super) fn a_group_info_save_from_an_ended_session_cannot_rename_the_next_session() {
     const GROUP_JID: &str = "120363001234567893@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     // Session 1: the "Alpha" save leaves and its subject
     // queues; no outcome ever arrives for it.
@@ -9608,7 +9694,7 @@ pub(super) fn a_group_info_save_from_an_ended_session_cannot_rename_the_next_ses
     // the app, not the session), the group re-seeded under
     // its deterministic chat id, and a new subject saved
     // and confirmed.
-    let (mut app2, tx2, _ctx2, cmd_rx2) = live_app();
+    let (mut app2, tx2, _ctx2, cmd_rx2, _data_dir_guard) = live_app();
     app.session.live = app2.session.live.take();
     let chat_id2 = seed_group_chat_c18(&mut app, &tx2, &ctx, GROUP_JID);
     assert_eq!(chat_id2, chat_id, "control: the re-seeded group keeps its chat id");
@@ -9662,7 +9748,7 @@ pub(super) fn a_group_info_save_from_an_ended_session_cannot_rename_the_next_ses
 #[test]
 pub(super) fn a_member_label_pending_from_an_ended_session_does_not_disable_save() {
     const GROUP_JID: &str = "120363001234567893@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     // Session 1: the label set leaves and arms the
     // pending flag; no outcome ever arrives for it.
@@ -9686,7 +9772,7 @@ pub(super) fn a_member_label_pending_from_an_ended_session_does_not_disable_save
     // Session 2 in the same app run: a fresh harness
     // session on the same app, the group re-seeded under
     // the same deterministic chat id the flag is keyed by.
-    let (mut app2, tx2, _ctx2, _cmd_rx2) = live_app();
+    let (mut app2, tx2, _ctx2, _cmd_rx2, _data_dir_guard) = live_app();
     app.session.live = app2.session.live.take();
     let chat_id2 = seed_group_chat_c18(&mut app, &tx2, &ctx, GROUP_JID);
     assert_eq!(chat_id2, chat_id, "control: the re-seeded group keeps its chat id");
@@ -9710,7 +9796,7 @@ pub(super) fn a_member_label_pending_from_an_ended_session_does_not_disable_save
 #[test]
 pub(super) fn a_group_info_save_from_a_crashed_run_cannot_rename_the_relinked_group() {
     const GROUP_JID: &str = "120363001234567893@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     // Run 1: the "Alpha" save leaves and its subject
     // queues; no outcome ever arrives for it.
@@ -9787,7 +9873,7 @@ pub(super) fn a_group_info_save_from_a_crashed_run_cannot_rename_the_relinked_gr
 #[test]
 pub(super) fn a_member_label_pending_from_a_crashed_run_does_not_disable_save() {
     const GROUP_JID: &str = "120363001234567893@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     // Run 1: the label set leaves and arms the pending
     // flag; no outcome ever arrives for it.
@@ -9856,7 +9942,7 @@ pub(super) fn a_mark_unread_snapshot_from_an_ended_session_cannot_roll_back_the_
             from_history: true,
         })
     };
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = jid_id(DM_JID);
     // Session 1: the chat arrives with a badge of 3, and
     // the mark-unread (which the keyboard shortcut calls
@@ -9888,7 +9974,7 @@ pub(super) fn a_mark_unread_snapshot_from_an_ended_session_cannot_roll_back_the_
     // app, not the session), the chat re-seeded under its
     // deterministic chat id with a badge of 0, and a fresh
     // mark-unread dispatched from there.
-    let (mut app2, tx2, _ctx2, _cmd_rx2) = live_app();
+    let (mut app2, tx2, _ctx2, _cmd_rx2, _data_dir_guard) = live_app();
     app.session.live = app2.session.live.take();
     tx2.send(counted_history_upsert(0)).unwrap();
     drain_all(&mut app, &ctx);
@@ -9961,7 +10047,7 @@ pub(super) fn a_mark_unread_snapshot_from_a_crashed_run_cannot_roll_back_the_res
             from_history: true,
         })
     };
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = jid_id(DM_JID);
     // Run 1: the chat arrives with a badge of 3, and
     // the mark-unread (which the keyboard shortcut calls
@@ -10033,7 +10119,7 @@ pub(super) fn a_mark_unread_snapshot_from_a_crashed_run_cannot_roll_back_the_res
 /// crates/app/src/business.rs:109.
 #[test]
 pub(super) fn an_order_line_total_from_wire_maximum_price_and_quantity_does_not_overflow() {
-    let (mut app, _tx, ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.panels.business.order_dialog = Some(crate::state::OrderDialog {
         chat_jid: CHAT_JID.to_owned(),
         order_id: "o1".to_owned(),
@@ -10065,7 +10151,7 @@ pub(super) fn an_order_line_total_from_wire_maximum_price_and_quantity_does_not_
 /// the badge, so the mark can be earned again.
 #[test]
 pub(super) fn a_read_mark_on_a_dead_channel_keeps_the_queue_and_the_badge() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
@@ -10121,7 +10207,7 @@ pub(super) fn a_default_timer_pick_on_a_dead_channel_does_not_flip_or_persist() 
         out.textures_delta.clear();
         out
     }
-    let (mut app, _tx, ctx, cmd_rx) = live_app();
+    let (mut app, _tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     app.settings.settings_tab = "Privacy & Security";
     // The state the row clicks leave behind: the picked
     // page open in the panel and the Privacy page drilled
@@ -10186,7 +10272,7 @@ pub(super) fn a_default_timer_pick_on_a_dead_channel_does_not_flip_or_persist() 
 /// a dead channel leaves the audience mirror alone.
 #[test]
 pub(super) fn a_status_privacy_change_on_a_dead_channel_leaves_the_mirror_alone() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     assert_eq!(app.panels.updates.status_privacy_mode, "contacts", "control: the known mode");
     assert!(app.panels.updates.status_privacy_list.is_empty(), "control: the known list is empty");
     drop(cmd_rx);
@@ -10205,7 +10291,7 @@ pub(super) fn a_status_privacy_change_on_a_dead_channel_leaves_the_mirror_alone(
 /// a dead channel leaves the exception mirror alone.
 #[test]
 pub(super) fn a_privacy_exception_edit_on_a_dead_channel_leaves_the_mirror_alone() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     assert!(!app.session.privacy_exception_lists.contains_key("last"), "control: no entry yet");
     drop(cmd_rx);
     app.set_privacy_exceptions("last", vec![CHAT_JID.to_owned()]);
@@ -10219,7 +10305,7 @@ pub(super) fn a_privacy_exception_edit_on_a_dead_channel_leaves_the_mirror_alone
 /// channel does not flip the session mirror.
 #[test]
 pub(super) fn a_status_mute_on_a_dead_channel_does_not_flip_the_mirror() {
-    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, cmd_rx, _data_dir_guard) = live_app();
     assert!(!app.panels.updates.status_muted.contains(CHAT_JID), "control: the author is unmuted");
     drop(cmd_rx);
     app.set_status_muted(CHAT_JID, true);
@@ -10231,7 +10317,7 @@ pub(super) fn a_status_mute_on_a_dead_channel_does_not_flip_the_mirror() {
 
 #[test]
 pub(super) fn the_encryption_notice_fits_the_dock_at_the_minimum_window() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(dm_upsert(CHAT_JID)).unwrap();
     drain_all(&mut app, &ctx);
     app.chatlist.selected_chat = jid_id(CHAT_JID);
@@ -10282,7 +10368,7 @@ pub(super) fn the_encryption_notice_fits_the_dock_at_the_minimum_window() {
 pub(super) fn a_group_info_success_for_the_first_of_two_saves_does_not_apply_the_second_subject_when_the_second_fails(
 ) {
     const GROUP_JID: &str = "120363001234567921@g.us";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     app.panels.group_subject_edit = "Alpha".to_owned();
     app.panels.group_desc_edit = String::new();
@@ -10336,7 +10422,7 @@ pub(super) fn a_group_info_success_for_the_first_of_two_saves_does_not_apply_the
 /// 192's contract.
 #[test]
 pub(super) fn a_qr_rotation_during_a_pair_code_flow_keeps_the_code_panel() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.pair_mode = crate::state::PairMode::Code;
     app.session.pair_code_shown = true;
     app.session.live.as_mut().unwrap().status = crate::live::LinkStatus::WaitingQr;
@@ -10391,7 +10477,7 @@ pub(super) fn a_qr_rotation_during_a_pair_code_flow_keeps_the_code_panel() {
 /// TTL sweep.
 #[test]
 pub(super) fn an_error_while_a_pair_code_is_held_does_not_block_the_next_qr_rotation() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.pair_mode = crate::state::PairMode::Code;
     app.session.pair_code_shown = true;
     app.session.live.as_mut().unwrap().status = crate::live::LinkStatus::WaitingQr;
@@ -10448,7 +10534,7 @@ pub(super) fn an_error_while_a_pair_code_is_held_does_not_block_the_next_qr_rota
 /// state.
 #[test]
 pub(super) fn a_pair_code_ttl_expiry_does_not_leave_the_status_code_ready() {
-    let (mut app, _tx, ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.pair_mode = crate::state::PairMode::Code;
     app.session.pair_code_shown = true;
     {
@@ -10479,7 +10565,7 @@ pub(super) fn a_pair_code_ttl_expiry_does_not_leave_the_status_code_ready() {
 /// until the TTL sweep clears the dead code.
 #[test]
 pub(super) fn a_crash_during_a_pair_code_flow_does_not_block_the_recovery_qr() {
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     app.session.pair_mode = crate::state::PairMode::Code;
     app.session.pair_code_shown = true;
     app.session.live.as_mut().unwrap().status = crate::live::LinkStatus::WaitingQr;
@@ -10541,7 +10627,7 @@ pub(super) fn a_crash_during_a_pair_code_flow_does_not_block_the_recovery_qr() {
 /// summary instead of only tearing down the dead code.
 #[test]
 pub(super) fn a_pair_code_ttl_expiry_after_a_crash_keeps_the_crash_status() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.pair_mode = crate::state::PairMode::Code;
     app.session.pair_code_shown = true;
     {
@@ -10595,7 +10681,7 @@ pub(super) fn a_pair_code_ttl_expiry_after_a_crash_keeps_the_crash_status() {
 #[test]
 pub(super) fn a_qr_rotation_after_a_connection_loss_revives_a_session_whose_pair_code_request_is_outstanding(
 ) {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.pair_mode = crate::state::PairMode::Code;
     app.session.pair_code_shown = true;
     {
@@ -10645,7 +10731,7 @@ pub(super) fn a_qr_rotation_after_a_connection_loss_revives_a_session_whose_pair
 /// PairCode that then lands is held invisibly.
 #[test]
 pub(super) fn a_qr_expiry_while_a_pair_code_is_still_coming_keeps_the_waiting_panel() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.session.pair_mode = crate::state::PairMode::Code;
     app.session.pair_code_shown = true;
     {
@@ -10683,7 +10769,7 @@ pub(super) fn a_qr_expiry_while_a_pair_code_is_still_coming_keeps_the_waiting_pa
 #[test]
 pub(super) fn an_event_edit_of_the_newest_message_moves_the_preview() {
     const GROUP_JID: &str = "120363001234567922@g.us";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     let mut msg = LiveMessage::text(
         "evt-c20-1",
@@ -10806,7 +10892,7 @@ pub(super) fn an_event_edit_of_the_newest_message_moves_the_preview() {
 #[test]
 pub(super) fn an_event_edit_beyond_the_mirror_inside_a_batch_moves_the_preview() {
     const A21_JID: &str = "6281200002281@s.whatsapp.net";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(dm_upsert(A21_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(A21_JID);
@@ -10955,7 +11041,7 @@ pub(super) fn an_event_edit_beyond_the_mirror_inside_a_batch_moves_the_preview()
 pub(super) fn an_event_edit_followed_in_the_same_batch_by_an_older_upsert_keeps_the_edited_preview()
 {
     const A22_JID: &str = "6281200002282@s.whatsapp.net";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(dm_upsert(A22_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(A22_JID);
@@ -11086,7 +11172,7 @@ pub(super) fn an_event_edit_followed_in_the_same_batch_by_an_older_upsert_keeps_
 pub(super) fn an_event_edit_followed_in_the_same_batch_by_an_upsert_of_the_edited_message_keeps_the_edited_preview(
 ) {
     const A22_JID: &str = "6281200002282@s.whatsapp.net";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(dm_upsert(A22_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(A22_JID);
@@ -11221,7 +11307,7 @@ pub(super) fn an_event_edit_followed_in_the_same_batch_by_an_upsert_of_the_edite
 pub(super) fn a_text_edit_of_an_unmirrored_newest_message_restores_the_preview_after_an_older_upsert(
 ) {
     const C23_JID: &str = "6281200002301@s.whatsapp.net";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(dm_upsert(C23_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(C23_JID);
@@ -11315,7 +11401,7 @@ pub(super) fn a_text_edit_of_an_unmirrored_newest_message_restores_the_preview_a
 #[test]
 pub(super) fn a_lone_older_upsert_keeps_the_archive_only_newer_preview() {
     const C23B_JID: &str = "6281200002302@s.whatsapp.net";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(dm_upsert(C23B_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(C23B_JID);
@@ -11392,7 +11478,7 @@ pub(super) fn a_lone_older_upsert_keeps_the_archive_only_newer_preview() {
 #[test]
 pub(super) fn a_second_event_edit_whose_predecessor_confirmed_keeps_its_rollback() {
     const A21_GROUP_JID: &str = "120363001234567921@g.us";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, A21_GROUP_JID);
     let mut msg = LiveMessage::text(
         "a21-evt-1",
@@ -11555,7 +11641,7 @@ pub(super) fn a_second_event_edit_whose_predecessor_confirmed_keeps_its_rollback
 #[test]
 pub(super) fn an_event_edit_that_moves_the_date_moves_the_end_with_it() {
     const A23_GROUP_JID: &str = "120363001234567923@g.us";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, A23_GROUP_JID);
     let start = crate::live::unix_from_local_wall(
         core::rich::parse_event_datetime("2026-11-15", "10:00").unwrap(),
@@ -11626,7 +11712,7 @@ pub(super) fn an_event_edit_that_moves_the_date_moves_the_end_with_it() {
 #[test]
 pub(super) fn an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_next_session() {
     const GROUP_JID: &str = "120363001234567922@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     // The event seed, exactly as the test
     // builds it; session 2 re-seeds the same event under
@@ -11730,7 +11816,7 @@ pub(super) fn an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_
     // on the app, not the session), the group and the
     // event re-seeded under their deterministic ids, the
     // event at its confirmed "Bravo hike" state.
-    let (mut app2, tx2, _ctx2, cmd_rx2) = live_app();
+    let (mut app2, tx2, _ctx2, cmd_rx2, _data_dir_guard) = live_app();
     app.session.live = app2.session.live.take();
     let chat_id2 = seed_group_chat_c18(&mut app, &tx2, &ctx, GROUP_JID);
     assert_eq!(chat_id2, chat_id, "control: the re-seeded group keeps its chat id");
@@ -11807,7 +11893,7 @@ pub(super) fn an_event_edit_snapshot_from_an_ended_session_cannot_roll_back_the_
 #[test]
 pub(super) fn an_event_edit_snapshot_from_a_crashed_run_cannot_roll_back_the_restarted_run() {
     const GROUP_JID: &str = "120363001234567922@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     // The event seed, exactly as the test
     // builds it.
@@ -11983,7 +12069,7 @@ pub(super) fn an_event_edit_snapshot_from_a_crashed_run_cannot_roll_back_the_res
 #[test]
 pub(super) fn a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_next_session() {
     const GROUP_JID: &str = "120363001234567923@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     // The poll seed: three options, the counts carrying
     // exactly my seeded ballot; session 2 re-seeds the
@@ -12087,7 +12173,7 @@ pub(super) fn a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_ne
     // app, not the session), the group and the poll
     // re-seeded under their deterministic ids, the poll
     // at the selection session 1 persisted, [2].
-    let (mut app2, tx2, _ctx2, cmd_rx2) = live_app();
+    let (mut app2, tx2, _ctx2, cmd_rx2, _data_dir_guard) = live_app();
     app.session.live = app2.session.live.take();
     let chat_id2 = seed_group_chat_c18(&mut app, &tx2, &ctx, GROUP_JID);
     assert_eq!(chat_id2, chat_id, "control: the re-seeded group keeps its chat id");
@@ -12158,7 +12244,7 @@ pub(super) fn a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_ne
 #[test]
 pub(super) fn an_event_rsvp_snapshot_from_an_ended_session_cannot_roll_back_the_next_session() {
     const GROUP_JID: &str = "120363001234567924@g.us";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     // The event seed: session 1 seeds it with my answer
     // None and an empty tally; session 2 re-seeds the
@@ -12268,7 +12354,7 @@ pub(super) fn an_event_rsvp_snapshot_from_an_ended_session_cannot_roll_back_the_
     // app, not the session), the group and the event
     // re-seeded under their deterministic ids, the event
     // at the Going answer session 1 persisted.
-    let (mut app2, tx2, _ctx2, cmd_rx2) = live_app();
+    let (mut app2, tx2, _ctx2, cmd_rx2, _data_dir_guard) = live_app();
     app.session.live = app2.session.live.take();
     let chat_id2 = seed_group_chat_c18(&mut app, &tx2, &ctx, GROUP_JID);
     assert_eq!(chat_id2, chat_id, "control: the re-seeded group keeps its chat id");
@@ -12344,7 +12430,7 @@ pub(super) fn an_event_rsvp_snapshot_from_an_ended_session_cannot_roll_back_the_
 #[test]
 pub(super) fn two_failed_event_edits_restore_the_original_event_fields() {
     const A21_GROUP_JID: &str = "120363001234567921@g.us";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, A21_GROUP_JID);
     let mut msg = LiveMessage::text(
         "a21-evt-1",
@@ -12493,7 +12579,7 @@ pub(super) fn two_failed_event_edits_restore_the_original_event_fields() {
 #[test]
 pub(super) fn a_call_start_on_a_dead_channel_arms_no_outgoing_video() {
     const CALL_JID: &str = "6281200002240@s.whatsapp.net";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     tx.send(dm_upsert(CALL_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CALL_JID);
@@ -12527,7 +12613,7 @@ pub(super) fn a_call_start_on_a_dead_channel_arms_no_outgoing_video() {
 pub(super) fn a_failed_business_profile_fetch_is_retried_when_the_dock_returns_by_chat_switching() {
     const BIZ_A_JID: &str = "6281200002251@s.whatsapp.net";
     const BIZ_B_JID: &str = "6281200002252@s.whatsapp.net";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     tx.send(dm_upsert(BIZ_A_JID)).unwrap();
     tx.send(dm_upsert(BIZ_B_JID)).unwrap();
     drain_all(&mut app, &ctx);
@@ -12598,7 +12684,7 @@ pub(super) fn a_failed_business_profile_fetch_is_retried_when_the_dock_returns_b
 #[test]
 pub(super) fn a_contact_about_fetch_whose_dispatch_fails_releases_its_requested_mark() {
     const ABOUT_JID: &str = "6281200002260@s.whatsapp.net";
-    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     tx.send(dm_upsert(ABOUT_JID)).unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(ABOUT_JID);
@@ -12685,7 +12771,7 @@ pub(super) fn painted_button_rect(out: &egui::FullOutput, label: &str) -> Option
 pub(super) fn the_block_picker_row_fits_the_minimum_window() {
     const CANDIDATE_JID: &str = "6287777777777@s.whatsapp.net";
     const CANDIDATE_NAME: &str = "Alexander Maximilian Christopher";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(super::burst_drain_tests::dm_upsert_titled(CANDIDATE_JID, CANDIDATE_NAME)).unwrap();
     drain_all(&mut app, &ctx);
     assert!(
@@ -12743,7 +12829,7 @@ pub(super) fn join_request_row_buttons_stay_on_screen_at_the_minimum_window() {
     const GROUP_JID: &str = "120363001234567820@g.us";
     const REQUESTER_JID: &str = "6285555555555@s.whatsapp.net";
     const REQUESTER_NAME: &str = "Alexander Maximilian Christopher";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     app.panels.groups.approval.insert(chat_id, true);
     app.panels.groups.join_requests =
@@ -12818,7 +12904,7 @@ pub(super) fn long_member_label_keeps_a_visible_member_name_in_the_profile_dock(
     const NAME: &str = "Alexander Maximilian Christopher";
     const LABEL: &str = "Ketua kelompok tani makmur sejahtera abadi";
     assert_eq!(LABEL.chars().count(), 42, "control: the member label is 42 chars");
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = seed_group_chat_c18(&mut app, &tx, &ctx, GROUP_JID);
     tx.send(BackendEvent::GroupMembers {
         chat_jid: GROUP_JID.to_owned(),
@@ -12916,7 +13002,7 @@ pub(super) fn long_member_label_keeps_a_visible_member_name_in_the_profile_dock(
 pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge() {
     const CHANNEL_JID: &str = "120363000000000002@newsletter";
     const NAME: &str = "Alexander Maximilian Christopher Junior";
-    let (mut app, _tx, ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.panels.channel_found = Some(backend::LiveChannel {
         jid: CHANNEL_JID.to_owned(),
         name: NAME.to_owned(),
@@ -12990,7 +13076,7 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
 pub(super) fn channel_info_dialog_keeps_a_long_name_fully_on_screen() {
     const CHANNEL_JID: &str = "120363000000000003@newsletter";
     const NAME: &str = "Alexander Maximilian Christopher Junior";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::ChatUpsert(LiveChat {
         jid: CHANNEL_JID.to_owned(),
         title: NAME.to_owned(),
@@ -13080,7 +13166,7 @@ pub(super) fn channel_info_dialog_keeps_a_long_name_fully_on_screen() {
 pub(super) fn channel_info_dialog_keeps_the_invite_link_on_screen() {
     const CHANNEL_JID: &str = "120363000000000003@newsletter";
     const NAME: &str = "City News";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::ChatUpsert(LiveChat {
         jid: CHANNEL_JID.to_owned(),
         title: NAME.to_owned(),
@@ -13183,7 +13269,7 @@ pub(super) fn channel_info_dialog_keeps_the_invite_link_on_screen() {
 pub(super) fn channel_info_invite_link_copies_on_click() {
     const CHANNEL_JID: &str = "120363000000000003@newsletter";
     const NAME: &str = "City News";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::ChatUpsert(LiveChat {
         jid: CHANNEL_JID.to_owned(),
         title: NAME.to_owned(),
@@ -13299,7 +13385,7 @@ pub(super) fn channel_info_invite_link_copies_on_click() {
 #[test]
 pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row() {
     const AUTHOR_JID: &str = "6286666666666@s.whatsapp.net";
-    let (mut app, _tx, ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let body = "The quick brown fox jumps over the lazy dog. ".repeat(5);
     for i in 0..3 {
         app.apply_status_received(backend::LiveStatus {
@@ -13389,7 +13475,7 @@ pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen() {
     const NAME: &str = "City News";
     const FIRST_FOLLOWER: &str = "Follower Number 01";
     const LAST_FOLLOWER: &str = "Follower Number 50";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::ChatUpsert(LiveChat {
         jid: CHANNEL_JID.to_owned(),
         title: NAME.to_owned(),
@@ -13512,7 +13598,7 @@ pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen_for_a_gues
     const NAME: &str = "City News";
     const FIRST_FOLLOWER: &str = "Follower Number 01";
     const LAST_FOLLOWER: &str = "Follower Number 50";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::ChatUpsert(LiveChat {
         jid: CHANNEL_JID.to_owned(),
         title: NAME.to_owned(),
@@ -13633,7 +13719,7 @@ pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen_for_a_gues
 #[test]
 pub(super) fn channel_poll_composer_keeps_cancel_and_send_on_screen_at_twelve_options() {
     const CHANNEL_JID: &str = "120363000000000003@newsletter";
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::ChatUpsert(LiveChat {
         jid: CHANNEL_JID.to_owned(),
         title: "City News".to_owned(),
@@ -13705,7 +13791,7 @@ pub(super) fn channel_poll_composer_keeps_cancel_and_send_on_screen_at_twelve_op
 /// tests above) still apply in full.
 #[test]
 pub(super) fn snapshot_replay_delete_and_clear_leave_the_archive_intact() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let stored = |app: &App| {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
@@ -13779,7 +13865,7 @@ pub(super) fn snapshot_replay_delete_and_clear_leave_the_archive_intact() {
 /// untagged (the ordinary path) still removes it.
 #[test]
 pub(super) fn snapshot_replay_delete_for_me_leaves_the_archive_intact() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let stored = |app: &App| {
         let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();

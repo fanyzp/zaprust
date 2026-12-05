@@ -11,6 +11,7 @@ pub(super) fn live_app() -> (
     std::sync::mpsc::Sender<BackendEvent>,
     egui::Context,
     std::sync::mpsc::Receiver<BackendCommand>,
+    backend::DataDirGuard,
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
@@ -18,9 +19,15 @@ pub(super) fn live_app() -> (
     // never the machine's real profile, and through the
     // no-live test constructor: this harness installs its
     // own session below, so App::new must not start a real
-    // backend first (the shell fixtures' pattern).
+    // backend first (the shell fixtures' pattern). The
+    // fixture holds the data-dir lock for the whole test
+    // (the returned guard keeps it until the test ends),
+    // so no other fixture can pin the override mid-test
+    // and retarget this app's reads.
+    let mut guard = backend::acquire_data_dir_lock();
     let temp_home = std::env::temp_dir().join("whatsheaven-mirror-pruning-test-home");
     let _ = std::fs::create_dir_all(&temp_home);
+    guard.set_home(temp_home.clone());
     backend::set_data_dir_override(Some(temp_home));
     let mut app = App::new(Args::for_test(), &ctx);
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
@@ -107,7 +114,7 @@ pub(super) fn live_app() -> (
         event_ballots: HashMap::new(),
     });
     app.session.live_mode = true;
-    (app, evt_tx, ctx, cmd_rx)
+    (app, evt_tx, ctx, cmd_rx, guard)
 }
 
 pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
@@ -141,7 +148,7 @@ pub(super) fn drain_all(app: &mut App, ctx: &egui::Context) {
 /// still resolve while the expired one's are all gone.
 #[test]
 pub(super) fn expiry_prunes_helper_entries_of_the_expired_message_only() {
-    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = jid_id(CHAT_JID);
     let old_mid = message_id(CHAT_JID, "old-pid");
     let new_mid = message_id(CHAT_JID, "new-pid");
@@ -233,7 +240,7 @@ pub(super) fn expiry_prunes_helper_entries_of_the_expired_message_only() {
 /// stored preview empties with the mirror's.
 #[test]
 pub(super) fn expiry_writes_the_refreshed_preview_through_to_the_archive() {
-    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    let (mut app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = jid_id(CHAT_JID);
     let older_mid = message_id(CHAT_JID, "older-pid");
     let newer_mid = message_id(CHAT_JID, "newer-pid");
@@ -309,7 +316,7 @@ pub(super) fn expiry_writes_the_refreshed_preview_through_to_the_archive() {
 /// holds only messages with live reactions.
 #[test]
 pub(super) fn removing_the_last_reaction_drops_the_actor_entry() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "r1");
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
@@ -355,7 +362,7 @@ pub(super) fn removing_the_last_reaction_drops_the_actor_entry() {
 /// itself is still persisted to the archive row.
 #[test]
 pub(super) fn clearing_the_last_flag_removes_the_entry_but_persists_zero() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let chat_id = jid_id(CHAT_JID);
     let mid = message_id(CHAT_JID, "f1");
     tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
@@ -459,7 +466,7 @@ pub(super) fn archived_poll(app: &App) -> ArchivedPoll {
 /// stack), and an empty selection retracts it.
 #[test]
 pub(super) fn poll_votes_aggregate_with_replacement_and_clear() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::MessageUpsert(poll_upsert("poll-1"))).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(mirror_poll(&app).0, vec![0, 0, 0]);
@@ -494,7 +501,7 @@ pub(super) fn poll_votes_aggregate_with_replacement_and_clear() {
 /// server's echo of the same ballot must not count it twice.
 #[test]
 pub(super) fn my_poll_vote_applies_once_when_the_echo_repeats_it() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::MessageUpsert(poll_upsert("poll-1"))).unwrap();
     drain_all(&mut app, &ctx);
 
@@ -512,7 +519,7 @@ pub(super) fn my_poll_vote_applies_once_when_the_echo_repeats_it() {
 /// the mirror still lands, straight on the archived copy.
 #[test]
 pub(super) fn poll_vote_for_an_unloaded_chat_updates_the_archive() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::MessageUpsert(poll_upsert("poll-1"))).unwrap();
     drain_all(&mut app, &ctx);
     app.session.live.as_mut().unwrap().messages.remove(&jid_id(CHAT_JID));
@@ -530,7 +537,7 @@ pub(super) fn poll_vote_for_an_unloaded_chat_updates_the_archive() {
 /// instead of stacking on top of it.
 #[test]
 pub(super) fn seeded_ballots_make_the_next_vote_replace() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::MessageUpsert(poll_upsert("poll-1"))).unwrap();
     tx.send(poll_vote("poll-1", "10000000007@s.whatsapp.net", false, &[0])).unwrap();
     drain_all(&mut app, &ctx);
@@ -569,7 +576,7 @@ pub(super) fn seeded_ballots_make_the_next_vote_replace() {
 /// the backend; anything without a kept secret builds none.
 #[test]
 pub(super) fn archived_poll_secret_builds_a_registration_command() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::MessageUpsert(poll_upsert("poll-1"))).unwrap();
     drain_all(&mut app, &ctx);
 

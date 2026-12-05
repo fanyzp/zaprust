@@ -133,7 +133,9 @@ pub fn data_dir() -> PathBuf {
     data_dir::resolve()
 }
 
+pub use data_dir::acquire_data_dir_lock;
 pub use data_dir::set_data_dir_override;
+pub use data_dir::DataDirGuard;
 
 /// Normalizes a phone number as typed into the digit string the protocol addresses: formatting
 /// characters (spaces, dashes, parentheses, a leading `+`) are stripped, and the result must be 7

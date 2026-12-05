@@ -315,9 +315,7 @@ impl App {
 pub(crate) fn lists_create_roster(chats: &[Chat]) -> Vec<(u64, String, bool)> {
     chats
         .iter()
-        .filter(|c| {
-            !c.archived && !c.locked && matches!(c.kind, ChatKind::Dm | ChatKind::Group)
-        })
+        .filter(|c| !c.archived && !c.locked && matches!(c.kind, ChatKind::Dm | ChatKind::Group))
         .map(|c| (c.id, c.title.clone(), c.kind == ChatKind::Group))
         .collect()
 }
@@ -338,8 +336,7 @@ impl App {
         let mut remove: Option<u64> = None;
         // The roster rows both bodies paint (see
         // [`lists_create_roster`]).
-        let roster: Vec<(u64, String, bool)> =
-            lists_create_roster(&self.chatlist.chats);
+        let roster: Vec<(u64, String, bool)> = lists_create_roster(&self.chatlist.chats);
         let panel = self
             .list_panel(root)
             .frame(

@@ -957,7 +957,10 @@ mod tests {
         );
         assert_eq!(block_line("````", &mut in_fence), None);
         assert!(in_fence.is_none(), "the matching run closes the block");
-        assert_eq!(block_line("$x$ is math again", &mut in_fence), Some(BlockLine::Text("$x$ is math again")));
+        assert_eq!(
+            block_line("$x$ is math again", &mut in_fence),
+            Some(BlockLine::Text("$x$ is math again"))
+        );
         // A longer run closes too: the close needs at least
         // the opening length, not exactly it.
         let mut in_fence = None;

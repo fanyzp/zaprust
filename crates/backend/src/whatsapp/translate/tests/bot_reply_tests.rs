@@ -1,4 +1,4 @@
-use super::{BotReplyTracker, bot_reply_id, bot_reply_payload, structured_text};
+use super::{bot_reply_id, bot_reply_payload, structured_text, BotReplyTracker};
 use whatsapp_rust::prelude::wa;
 use whatsapp_rust::prelude::MessageField;
 

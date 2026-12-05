@@ -884,10 +884,7 @@ impl App {
                         // it paints only while the search text
                         // still reads that query, so editing
                         // the text hides the stale answer.
-                        let found_matches_query = self
-                            .panels
-                            .channel_found_query
-                            .as_deref()
+                        let found_matches_query = self.panels.channel_found_query.as_deref()
                             == Some(self.panels.channel_find_query.trim());
                         if found_matches_query {
                             if let Some(found) = self.panels.channel_found.clone() {

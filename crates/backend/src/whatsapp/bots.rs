@@ -71,8 +71,7 @@ pub(super) fn record_offer(
     personas: &BotPersonas,
     offer: Option<(String, String)>,
 ) -> Option<String> {
-    let mut book =
-        personas.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut book = personas.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     match offer {
         Some((jid, persona)) => {
             book.insert(jid.clone(), persona);
@@ -157,10 +156,7 @@ mod tests {
             Some(("867051314767696@bot".to_owned(), "persona-1".to_owned())),
         );
         assert_eq!(offered.as_deref(), Some("867051314767696@bot"));
-        assert_eq!(
-            persona_for(&personas, "867051314767696@bot").as_deref(),
-            Some("persona-1")
-        );
+        assert_eq!(persona_for(&personas, "867051314767696@bot").as_deref(), Some("persona-1"));
         assert_eq!(record_offer(&personas, None), None);
         assert_eq!(
             persona_for(&personas, "867051314767696@bot"),

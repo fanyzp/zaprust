@@ -315,10 +315,7 @@ impl App {
                 let sender_jid = live.sender_jid.clone();
                 if let Some(session) = &mut self.session.live {
                     session.protocol_ids.insert(msg_id, live.id.clone());
-                    session
-                        .jids
-                        .entry(chat_id)
-                        .or_insert_with(|| live.chat_jid.clone());
+                    session.jids.entry(chat_id).or_insert_with(|| live.chat_jid.clone());
                 }
                 (crate::live::to_message_with_flags(&live, flags), sender_jid)
             }
@@ -330,11 +327,7 @@ impl App {
             {
                 let from_me = msg.sender.is_none();
                 let sender_jid = if !from_me && jid.ends_with("@g.us") {
-                    self.session
-                        .sender_jids
-                        .get(&msg_id)
-                        .cloned()
-                        .or(archived_sender_jid)
+                    self.session.sender_jids.get(&msg_id).cloned().or(archived_sender_jid)
                 } else {
                     None
                 };

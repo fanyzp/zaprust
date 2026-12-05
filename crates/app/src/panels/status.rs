@@ -3724,8 +3724,8 @@ mod tests {
     /// `decode_photo` accepts, standing in for a video
     /// thumbnail in the cover tests.
     const ONE_PIXEL_PNG: &[u8] = &[
-        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8,
-        6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 252, 207, 192, 80,
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 252, 207, 192, 80,
         15, 0, 4, 133, 1, 128, 132, 169, 140, 33, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
     ];
 
@@ -3750,9 +3750,7 @@ mod tests {
             // An MP4 header: image bytes it is not, so the
             // photo decode fails and the fall-through is
             // what the test exercises.
-            local_bytes: Some(vec![
-                0, 0, 0, 24, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm',
-            ]),
+            local_bytes: Some(vec![0, 0, 0, 24, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm']),
         };
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
         let ui = egui::Ui::new(
@@ -3781,10 +3779,8 @@ mod tests {
             size_bytes: 70,
         };
         photo.photo_thumbnail = Some(ONE_PIXEL_PNG.to_vec());
-        let entry = crate::state::StatusEntry {
-            status: photo,
-            local_bytes: Some(ONE_PIXEL_PNG.to_vec()),
-        };
+        let entry =
+            crate::state::StatusEntry { status: photo, local_bytes: Some(ONE_PIXEL_PNG.to_vec()) };
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
         let ui = egui::Ui::new(
             ctx.clone(),

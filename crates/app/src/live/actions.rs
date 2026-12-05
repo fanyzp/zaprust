@@ -1918,6 +1918,26 @@ mod channel_tests {
         );
     }
 
+    /// A failed channel list ends the Find page's loading
+    /// state: before the fix the skeleton kept drawing
+    /// until the three-second timeout even though the
+    /// error was already stated in the panel.
+    #[test]
+    pub(super) fn channel_list_failure_ends_the_find_loading_state() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        app.panels.channel_find_loading = true;
+        tx.send(BackendEvent::ChannelsListFailed {
+            message: "Loading the channel list failed: connection lost".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(!app.panels.channel_find_loading, "the failure settles the loading state");
+        assert!(
+            app.panels.channel_panel_notice.is_some(),
+            "the error is still stated in the panel"
+        );
+    }
+
     /// Rows 103/126: the folder gate. A wrong code keeps the
     /// folder shut with the inline error and the prompt open
     /// for another try; the right code opens it.

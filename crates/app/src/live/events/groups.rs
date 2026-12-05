@@ -108,6 +108,12 @@ pub(super) fn try_apply(
         BackendEvent::ChannelsListFailed { message } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channels list failed: {message}");
+            // The Find page asked for this list and shows its
+            // skeleton while it is outstanding: a failure
+            // settles that wait the way the answer does, so
+            // the page states the error instead of drawing
+            // the skeleton until the timeout.
+            app.panels.channel_find_loading = false;
             app.panels.channel_panel_notice = Some(human_error(&message));
         }
         BackendEvent::ChannelFound { channel, code } => {

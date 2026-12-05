@@ -431,6 +431,7 @@ statefield SessionState code_error
 statefield SessionState code_prompt
 statefield SessionState connect_card_rect
 statefield SessionState contact_about
+statefield SessionState contact_about_bulk_requested
 statefield SessionState contact_about_requested
 statefield SessionState contact_info
 statefield SessionState contact_info_requested

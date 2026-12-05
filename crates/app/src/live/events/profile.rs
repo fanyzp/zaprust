@@ -319,16 +319,22 @@ pub(super) fn try_apply(
         BackendEvent::ContactsAbout { abouts } => {
             // The pickers' bulk About answer joins the same
             // session cache the profile panel reads, so a
-            // contact answered here is never re-asked there.
+            // contact answered here is never re-asked there:
+            // the answered JIDs join the dock's fetch-once
+            // set too, spelled as the answer names them.
             for (jid, about) in abouts {
+                app.session.contact_about_requested.insert(jid.clone());
                 app.session.contact_about.insert(jid, about);
             }
         }
         BackendEvent::ContactsAboutFailed { .. } => {
             // Nothing is known about the requested contacts;
-            // their fetch-once marks stand, so the pickers do
-            // not re-ask on every frame (the session cache's
-            // ask-once doctrine, the single fetch's shape).
+            // their bulk fetch-once marks stand in the
+            // picker's own set, so the pickers do not re-ask
+            // on every frame (the session cache's ask-once
+            // doctrine, the single fetch's shape). The
+            // profile dock's set is untouched, so the dock
+            // still asks for each contact on its own.
         }
         BackendEvent::ContactInfo { chat_jid, info } => {
             identity::apply_contact_info(app, chat_jid, info);

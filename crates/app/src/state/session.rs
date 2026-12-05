@@ -125,6 +125,15 @@ pub(crate) struct SessionState {
     /// this session, so the profile panel asks once, not once
     /// per frame.
     pub(crate) contact_about_requested: std::collections::HashSet<String>,
+    /// Contact JIDs the pickers already asked about in
+    /// their bulk fetch this session: a separate set from
+    /// `contact_about_requested`, so a failed bulk fetch
+    /// never spends the profile dock's fetch-once mark (a
+    /// bulk failure must not block the dock's own single
+    /// About fetch for the session). The picker asks once
+    /// per contact per session; the dock's gate never
+    /// consults this set.
+    pub(crate) contact_about_bulk_requested: std::collections::HashSet<String>,
     /// Per-contact public identities fetched this session
     /// (contact JID -> identity), filled by
     /// `BackendEvent::ContactInfo` answers. Session-scoped

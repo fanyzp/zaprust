@@ -793,10 +793,7 @@ pub(super) async fn try_handle_profile(
             ctx.events.emit(BackendEvent::ContactAbout { chat_jid, about });
         }
         BackendCommand::FetchContactsAbout { jids } => {
-            match super::profile::fetch_contacts_about(&ctx.client, &jids).await {
-                Ok(abouts) => ctx.events.emit(BackendEvent::ContactsAbout { abouts }),
-                Err(message) => ctx.events.emit(BackendEvent::ContactsAboutFailed { message }),
-            }
+            spawn_contacts_about_fetch(ctx.client.clone(), ctx.events.clone(), jids);
         }
         _ => return Err(cmd),
     }
@@ -883,6 +880,37 @@ pub(super) async fn fetch_and_emit_contact_info(
             events.emit(crate::BackendEvent::ContactInfoFailed { chat_jid, message });
         }
     }
+}
+
+/// Fetches many contacts' About texts and emits the
+/// answer: the pairs holding a non-empty About as a
+/// ContactsAbout event, a failure as
+/// ContactsAboutFailed.
+pub(super) async fn fetch_and_emit_contacts_about(
+    client: &Client,
+    events: &crate::EventSink,
+    jids: Vec<String>,
+) {
+    match fetch_contacts_about(client, &jids).await {
+        Ok(abouts) => events.emit(crate::BackendEvent::ContactsAbout { abouts }),
+        Err(message) => events.emit(crate::BackendEvent::ContactsAboutFailed { message }),
+    }
+}
+
+/// Spawns the bulk About lookup as its own task, like
+/// FetchContactInfo: the user-info round trip takes
+/// network time and must not stall the serial dispatch
+/// loop, where a Disconnect queued behind it would wait
+/// out the lookup while the app has already entered
+/// LoggingOut and will not issue it again.
+pub(super) fn spawn_contacts_about_fetch(
+    client: std::sync::Arc<Client>,
+    events: crate::EventSink,
+    jids: Vec<String>,
+) {
+    tokio::spawn(async move {
+        fetch_and_emit_contacts_about(&client, &events, jids).await;
+    });
 }
 
 #[cfg(test)]

@@ -6,6 +6,15 @@ use super::*;
 
 pub(crate) mod username_lookup;
 
+/// A picker row's second line, from a cached About: its
+/// line breaks become spaces, the rest of the text
+/// preserved. The row's snippet slot is single-line, so
+/// a multiline About would paint outside its row; the
+/// cache itself keeps the full text for the profile dock.
+fn picker_about_line(about: &str) -> String {
+    about.lines().collect::<Vec<_>>().join(" ").trim().to_owned()
+}
+
 impl crate::state::App {
     /// Applies a favorite toggle for one chat: the mirror flips at once, in live mode the flag is written through to the
     /// archive so it survives restarts, and the change goes out through the backend as a chat action: favorites are an
@@ -1166,14 +1175,15 @@ impl crate::state::App {
             // The About line rides the session's About
             // cache, resolved like the saved name above:
             // the chat's own address first, then its
-            // canonical saved-contact form.
+            // canonical saved-contact form, folded to one
+            // line: the row's snippet slot is single-line.
             let about = jid
                 .and_then(|j| self.session.contact_about.get(j))
                 .or_else(|| {
                     jid.and_then(|j| session.and_then(|s| s.saved_contact_forms.get(j)))
                         .and_then(|canonical| self.session.contact_about.get(canonical))
                 })
-                .cloned()
+                .map(|about| picker_about_line(about))
                 .unwrap_or_default();
             out.push(crate::state::NewChatContact {
                 name,
@@ -1202,7 +1212,12 @@ impl crate::state::App {
                     username: String::new(),
                     chat_id: None,
                     jid: jid.clone(),
-                    about: self.session.contact_about.get(jid).cloned().unwrap_or_default(),
+                    about: self
+                        .session
+                        .contact_about
+                        .get(jid)
+                        .map(|about| picker_about_line(about))
+                        .unwrap_or_default(),
                 });
             }
         }
@@ -1216,22 +1231,28 @@ impl crate::state::App {
     /// the picker contacts' About texts, in one bulk fetch:
     /// the native picker rows carry the person's About as
     /// their second line, and the data exists only behind
-    /// the user-info query. The marks ride the same
-    /// fetch-once set the profile panel's About asks use, so
-    /// a contact the dock already answered is never
-    /// re-asked; a dispatch that never left releases its
-    /// marks, like the dock's own dispatch does. Called from
-    /// the pickers' draw, the verified-badge precedent.
+    /// the user-info query. The marks ride the picker's own
+    /// bulk set, never the profile panel's: a failed bulk
+    /// fetch must not spend the dock's fetch-once mark for
+    /// the session. A contact the dock already asked about
+    /// is skipped too: its single answer fills the same
+    /// cache the rows read. A dispatch that never left
+    /// releases its bulk marks, like the dock's own
+    /// dispatch does. Called from the pickers' draw, the
+    /// verified-badge precedent.
     pub(crate) fn ensure_picker_abouts(&mut self) {
         if !self.session.live_mode {
             return;
         }
         let mut missing: Vec<String> = Vec::new();
         for contact in self.new_chat_contacts() {
-            if contact.jid.is_empty() || !contact.about.is_empty() {
+            if contact.jid.is_empty()
+                || !contact.about.is_empty()
+                || self.session.contact_about_requested.contains(&contact.jid)
+            {
                 continue;
             }
-            if self.session.contact_about_requested.insert(contact.jid.clone()) {
+            if self.session.contact_about_bulk_requested.insert(contact.jid.clone()) {
                 missing.push(contact.jid);
             }
         }
@@ -1243,7 +1264,7 @@ impl crate::state::App {
         });
         if !sent {
             for jid in &missing {
-                self.session.contact_about_requested.remove(jid);
+                self.session.contact_about_bulk_requested.remove(jid);
             }
         }
     }
@@ -2223,6 +2244,89 @@ mod new_chat_tests {
             .find(|c| c.name == "Picker Person")
             .expect("the seeded DM is a picker contact");
         assert_eq!(person.about, "At the gym");
+    }
+
+    /// A failed picker bulk About fetch must not spend the
+    /// profile dock's fetch-once mark (CodeRabbit Major on
+    /// PR #235): the dock dispatches its single
+    /// FetchContactAbout only when
+    /// contact_about_requested.insert(jid) is true, so a
+    /// bulk failure that leaves the mark standing blocks
+    /// the dock's About fetch for the session.
+    #[test]
+    fn picker_about_failure_leaves_the_profile_fetch_open() {
+        let (mut app, evt_tx, ctx, cmd_rx) = super::channel_tests::live_app();
+        let jid = "15550101@s.whatsapp.net";
+        let chat_id = crate::live::jid_id(jid);
+        let mut chat = core::model::demo_chats()
+            .into_iter()
+            .find(|c| c.kind == core::model::ChatKind::Dm)
+            .expect("the demo seed carries a DM");
+        chat.id = chat_id;
+        chat.title = "Picker Person".to_owned();
+        app.chatlist.chats = vec![chat];
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
+        app.ensure_picker_abouts();
+        let mut commands = Vec::new();
+        while let Ok(cmd) = cmd_rx.try_recv() {
+            commands.push(cmd);
+        }
+        assert!(
+            commands.iter().any(|cmd| matches!(
+                cmd,
+                BackendCommand::FetchContactsAbout { jids } if jids == &vec![jid.to_owned()]
+            )),
+            "one bulk fetch for the roster: {commands:?}"
+        );
+        evt_tx
+            .send(BackendEvent::ContactsAboutFailed { message: "the lookup failed".to_owned() })
+            .unwrap();
+        app.poll_backend(&ctx);
+        // The dock gate, probed directly: insert is true
+        // exactly when the dock would still dispatch its
+        // single fetch for this contact.
+        assert!(
+            app.session.contact_about_requested.insert(jid.to_owned()),
+            "a failed picker bulk fetch blocks the profile dock's About fetch for the session"
+        );
+        app.session.contact_about_requested.remove(jid);
+        // The picker's own bulk mark stands, so the picker
+        // does not re-ask on every frame.
+        assert!(
+            app.session.contact_about_bulk_requested.contains(jid),
+            "the failed bulk ask stays asked once per session for the picker"
+        );
+        app.ensure_picker_abouts();
+        assert!(cmd_rx.try_recv().is_err(), "the failed bulk ask is not repeated");
+    }
+
+    /// A multiline About reaches the picker row as one
+    /// line (CodeRabbit Minor on PR #235): the row's
+    /// snippet slot is single-line, so interior line
+    /// breaks become spaces and the rest of the text is
+    /// preserved.
+    #[test]
+    fn picker_about_is_single_line() {
+        let (mut app, _evt_tx, _ctx, _cmd_rx) = super::channel_tests::live_app();
+        let jid = "15550101@s.whatsapp.net";
+        let chat_id = crate::live::jid_id(jid);
+        let mut chat = core::model::demo_chats()
+            .into_iter()
+            .find(|c| c.kind == core::model::ChatKind::Dm)
+            .expect("the demo seed carries a DM");
+        chat.id = chat_id;
+        chat.title = "Picker Person".to_owned();
+        app.chatlist.chats = vec![chat];
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
+        app.session
+            .contact_about
+            .insert(jid.to_owned(), "First line\nsecond line\r\nthird line".to_owned());
+        let contacts = app.new_chat_contacts();
+        let person = contacts
+            .iter()
+            .find(|c| c.name == "Picker Person")
+            .expect("the seeded DM is a picker contact");
+        assert_eq!(person.about, "First line second line third line");
     }
 
     /// The picker search matches names case-insensitively

@@ -2018,6 +2018,19 @@ impl crate::state::App {
         // protocol identity the same way the original send
         // did; a parent this session cannot name refuses the
         // resend instead of degrading it.
+        //
+        // Known limitation (CodeRabbit #127, architecture
+        // finding): the same-ID duplicate protection the doc
+        // above describes for the other kinds does not carry
+        // to comments. The library's comments facade mints a
+        // fresh wire ID per send and accepts no caller-chosen
+        // ID, so a comment retry whose original attempt reached
+        // WhatsApp but whose outcome was lost can publish a
+        // second comment under the same post. Closing this
+        // needs an idempotency key in the library facade; the
+        // resend itself stays, because a comment that never
+        // left the app (the common failure: rejected, offline)
+        // must remain retryable as a comment.
         let comment_resend = match msg.comment_parent {
             Some(parent_app) => {
                 let Some(parent_proto) = self.session.protocol_ids.get(&parent_app).cloned() else {

@@ -311,6 +311,20 @@ impl App {
         if self.conversation.composer.staged.is_empty() {
             return;
         }
+        // A comment target is armed: staged files have no
+        // comment form (the comment send carries text only), so
+        // sending them now would publish them as standalone
+        // posts in the announcement group, not as comments on
+        // the post the banner names. Refuse before anything is
+        // taken: the stage, its caption and the armed target all
+        // stay in place for the user to resolve.
+        if self.conversation.composer.comment_to.is_some() {
+            self.shell.notice = Some(Notice::info(
+                "Files cannot be sent while a comment target is set. Remove the comment target or the files first."
+                    .to_owned(),
+            ));
+            return;
+        }
         // Hard backstop behind the per-chat parking: a stage
         // that belongs to another chat (a switch path that did
         // not park, restored state from an older build) is

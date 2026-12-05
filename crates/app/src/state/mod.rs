@@ -4715,6 +4715,33 @@ mod tests {
         );
     }
 
+    /// While a comment target is armed, staged files are
+    /// refused untouched: sending them would publish them as
+    /// standalone posts instead of comments (CodeRabbit #127,
+    /// outside-diff finding).
+    #[test]
+    fn send_staged_refuses_while_a_comment_target_is_armed() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.conversation.composer.staged.push(staged_photo("for-two.png"));
+        app.conversation.composer.staged_chat = Some(2);
+        app.conversation.composer.comment_to =
+            Some((2001, "Alex".to_owned(), "the post".to_owned()));
+        let stored_before =
+            app.chatlist.chats.iter().find(|c| c.id == 2).unwrap().messages.len();
+        let mut engaged = false;
+        app.send_staged(&mut engaged);
+        assert!(!engaged, "a refused send is not an engagement");
+        assert_eq!(app.conversation.composer.staged.len(), 1, "the stage stays in place");
+        assert!(app.conversation.composer.comment_to.is_some(), "the target stays armed");
+        assert!(app.shell.notice.is_some(), "the refusal is surfaced, not silent");
+        assert_eq!(
+            app.chatlist.chats.iter().find(|c| c.id == 2).unwrap().messages.len(),
+            stored_before,
+            "nothing may be delivered while the comment banner is armed"
+        );
+    }
+
     #[test]
     fn switching_chats_cancels_an_active_recording() {
         let mut app = demo_app();

@@ -1275,6 +1275,11 @@ impl App {
                             Some(self.fresh_anim(crate::motion::dur::PULSE, ui.ctx()));
                     }
                     if !recording && (send_clicked || (enter_send && has_text)) {
+                        // Set when the send below is stopped by an
+                        // armed comment target whose post is gone:
+                        // the draft and the target then stay in
+                        // place instead of being cleared as sent.
+                        let mut comment_send_blocked = false;
                         if !self.conversation.composer.staged.is_empty() {
                             self.send_staged(engaged);
                         } else {
@@ -1311,6 +1316,25 @@ impl App {
                                     // messages replaces
                                     // the send entirely.
                                     self.apply_edit(edit_id, &body);
+                                } else if self.session.live_mode
+                                    && self.conversation.composer.comment_to.is_some()
+                                    && crate::live::comment::live_comment_target(self).is_none()
+                                {
+                                    // The armed comment's post has
+                                    // left the open conversation
+                                    // (deleted, or expired in a
+                                    // disappearing chat): the send
+                                    // stops here. Falling through
+                                    // to the plain send would
+                                    // publish the text as an
+                                    // ordinary announcement instead
+                                    // of a comment, a different
+                                    // destination than the one the
+                                    // banner shows. The draft and
+                                    // the armed target stay in
+                                    // place; the user cancels
+                                    // comment mode explicitly.
+                                    comment_send_blocked = true;
                                 } else if self.session.live_mode
                                     && self.conversation.composer.comment_to.is_some()
                                     && crate::live::comment::live_comment_target(self).is_some()
@@ -1426,11 +1450,13 @@ impl App {
                                 // a reply reads the chat.
                                 *engaged = true;
                             }
-                            self.conversation.composer.draft.clear();
-                            // The sent draft leaves the
-                            // persisted set with the send, or a
-                            // restart would resurrect it.
-                            self.persist_settings();
+                            if !comment_send_blocked {
+                                self.conversation.composer.draft.clear();
+                                // The sent draft leaves the
+                                // persisted set with the send, or a
+                                // restart would resurrect it.
+                                self.persist_settings();
+                            }
                         }
                     }
                     // Typing presence: composing

@@ -106,3 +106,29 @@ pub(crate) fn send_live_comment(app: &mut App, body: &str) {
     }
     app.sync_conversation();
 }
+
+/// A comment with no quote of its own borrows its
+/// parent post's identity for the quote header, the
+/// flattened presentation of the thread: the header
+/// names the post it comments on, in the quote
+/// grammar every bubble already speaks. The real
+/// linkage stays on `comment_parent`; this is only
+/// its display. A parent the mirror does not hold
+/// (not yet loaded) leaves the header empty rather
+/// than inventing one. Returns the converted
+/// message's `deleted` flag, which the caller files
+/// before the borrow (the order the upsert path
+/// always used).
+pub(crate) fn borrow_comment_quote(converted: &mut Message, entry: &[(i64, Message)]) -> bool {
+    let placed_deleted = converted.deleted;
+    if converted.quoted_body.is_none() {
+        if let Some(parent_id) = converted.comment_parent {
+            if let Some((_, parent)) = entry.iter().find(|(_, m)| m.id == parent_id) {
+                converted.quoted_sender =
+                    Some(parent.sender.clone().unwrap_or_else(|| "You".to_owned()));
+                converted.quoted_body = Some(parent.body.clone());
+            }
+        }
+    }
+    placed_deleted
+}

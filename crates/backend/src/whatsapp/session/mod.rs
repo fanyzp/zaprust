@@ -518,11 +518,20 @@ pub(super) async fn run_async(
                 // send path and reporting it to the app. A failed
                 // read stays silent, like the other fetches; a
                 // read that succeeds reports what the server
-                // offers, including nothing.
+                // offers, including nothing. The fetch carries
+                // this connect's generation: a slow fetch from
+                // a superseded connection records nothing and
+                // reports nothing, so its late answer cannot
+                // clear the newer connection's offer.
+                let offer_generation = super::bots::begin_offer_fetch(&bot_personas);
                 tokio::spawn(async move {
                     if let Ok(list) = client_bots.bots().list().await {
                         let offer = super::bots::meta_ai_offer(&list);
-                        let chat_jid = super::bots::record_offer(&bot_personas, offer);
+                        let Some(chat_jid) =
+                            super::bots::record_offer(&bot_personas, offer_generation, offer)
+                        else {
+                            return;
+                        };
                         sink_bots.emit(BackendEvent::MetaAiOffered { chat_jid });
                     }
                 });

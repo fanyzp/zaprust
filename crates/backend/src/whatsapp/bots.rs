@@ -19,12 +19,33 @@ use whatsapp_rust::{BotDefault, BotList, BotListEntry};
 /// The session's bot offers: chat JID to persona ID, filled by
 /// the connect-time directory fetch and read by the send path.
 /// Behind the same mutex discipline as the session's other
-/// shared books.
-pub(super) type BotPersonas = Arc<Mutex<HashMap<String, String>>>;
+/// shared books. The generation is the connect that recorded
+/// the book's contents: each connect bumps it, and a fetch
+/// records only while its generation is still current, so a
+/// slow fetch from a superseded connection can neither clear
+/// nor replace the newer connection's offer.
+pub(super) struct BotOfferBook {
+    personas: HashMap<String, String>,
+    generation: u64,
+}
+
+/// The session's bot offers, with the generation of the
+/// connect that recorded them (see [`BotOfferBook`]).
+pub(super) type BotPersonas = Arc<Mutex<BotOfferBook>>;
 
 /// A fresh, empty offer book for one session.
 pub(super) fn new_bot_personas() -> BotPersonas {
-    Arc::new(Mutex::new(HashMap::new()))
+    Arc::new(Mutex::new(BotOfferBook { personas: HashMap::new(), generation: 0 }))
+}
+
+/// Opens a directory fetch for the connection now
+/// connecting: bumps the book's generation and returns
+/// it, so the fetch's result records only while this
+/// connection is still the newest one.
+pub(super) fn begin_offer_fetch(personas: &BotPersonas) -> u64 {
+    let mut book = personas.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    book.generation += 1;
+    book.generation
 }
 
 /// The well-known service address of Meta's assistant. The bot
@@ -67,19 +88,32 @@ fn offer_from(
 /// stamping sends to that chat. The book holds only the
 /// Meta AI offer (see [`meta_ai_offer`]), so clearing it
 /// on `None` removes nothing else.
+///
+/// The fetch records only when `generation` is still the
+/// book's current one, checked under the same lock as the
+/// update: a fetch from a superseded connection returns
+/// `None` and changes nothing, so its late `None` cannot
+/// clear the newer connection's persona (and its late offer
+/// cannot replace it either). Returns `Some(offered chat
+/// JID)` for a recorded offer, `Some(None)` for a recorded
+/// no-offer, and `None` when the fetch was superseded.
 pub(super) fn record_offer(
     personas: &BotPersonas,
+    generation: u64,
     offer: Option<(String, String)>,
-) -> Option<String> {
+) -> Option<Option<String>> {
     let mut book = personas.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if generation != book.generation {
+        return None;
+    }
     match offer {
         Some((jid, persona)) => {
-            book.insert(jid.clone(), persona);
-            Some(jid)
+            book.personas.insert(jid.clone(), persona);
+            Some(Some(jid))
         }
         None => {
-            book.clear();
-            None
+            book.personas.clear();
+            Some(None)
         }
     }
 }
@@ -90,6 +124,7 @@ pub(super) fn persona_for(personas: &BotPersonas, chat_jid: &str) -> Option<Stri
     personas
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .personas
         .get(chat_jid)
         .cloned()
 }
@@ -151,18 +186,60 @@ mod tests {
     #[test]
     fn a_reconnect_with_no_offer_clears_the_previous_persona() {
         let personas = new_bot_personas();
+        let generation = begin_offer_fetch(&personas);
         let offered = record_offer(
             &personas,
+            generation,
             Some(("867051314767696@bot".to_owned(), "persona-1".to_owned())),
         );
-        assert_eq!(offered.as_deref(), Some("867051314767696@bot"));
+        assert_eq!(offered, Some(Some("867051314767696@bot".to_owned())));
         assert_eq!(persona_for(&personas, "867051314767696@bot").as_deref(), Some("persona-1"));
-        assert_eq!(record_offer(&personas, None), None);
+        assert_eq!(record_offer(&personas, generation, None), Some(None));
         assert_eq!(
             persona_for(&personas, "867051314767696@bot"),
             None,
             "no offer leaves no persona to stamp"
         );
+    }
+
+    /// A directory fetch from a superseded connection
+    /// records nothing: its late no-offer must not clear
+    /// the newer connection's persona, and its late offer
+    /// must not replace it either. A no-offer from the
+    /// current connection still clears.
+    #[test]
+    fn a_superseded_fetch_records_nothing() {
+        let personas = new_bot_personas();
+        let chat = "867051314767696@bot";
+        let first = begin_offer_fetch(&personas);
+        assert_eq!(
+            record_offer(&personas, first, Some((chat.to_owned(), "persona-1".to_owned()))),
+            Some(Some(chat.to_owned()))
+        );
+        let second = begin_offer_fetch(&personas);
+        assert_eq!(
+            record_offer(&personas, second, Some((chat.to_owned(), "persona-2".to_owned()))),
+            Some(Some(chat.to_owned()))
+        );
+        assert_eq!(persona_for(&personas, chat).as_deref(), Some("persona-2"));
+        assert_eq!(
+            record_offer(&personas, first, None),
+            None,
+            "a superseded no-offer records nothing"
+        );
+        assert_eq!(
+            persona_for(&personas, chat).as_deref(),
+            Some("persona-2"),
+            "the newer connection's persona stands"
+        );
+        assert_eq!(
+            record_offer(&personas, first, Some((chat.to_owned(), "persona-1".to_owned()))),
+            None,
+            "a superseded offer records nothing either"
+        );
+        assert_eq!(persona_for(&personas, chat).as_deref(), Some("persona-2"));
+        assert_eq!(record_offer(&personas, second, None), Some(None));
+        assert_eq!(persona_for(&personas, chat), None, "a current no-offer still clears");
     }
 
     #[test]
@@ -171,6 +248,7 @@ mod tests {
         personas
             .lock()
             .expect("lock")
+            .personas
             .insert("867051314767696@bot".to_owned(), "867051314767696$1".to_owned());
         assert_eq!(
             persona_for(&personas, "867051314767696@bot"),

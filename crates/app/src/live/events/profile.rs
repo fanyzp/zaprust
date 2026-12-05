@@ -251,7 +251,16 @@ pub(super) fn try_apply(
                 // nothing is ever sent for merely opening an
                 // editor.
                 app.panels.updates.status_privacy_list = list.clone();
-                if app.session.live_mode {
+                // In contacts mode the re-send is held:
+                // the command keeps the record's stored
+                // list by design in that mode, so the
+                // healed list cannot land there (see
+                // apply_privacy_state for the read-back
+                // loop the discarded write would feed).
+                // The mirror has already followed above;
+                // the healed list reaches the record with
+                // the next list-mode write.
+                if app.session.live_mode && app.panels.updates.status_privacy_mode != "contacts" {
                     app.send_backend(BackendCommand::SetStatusPrivacy {
                         mode: app.panels.updates.status_privacy_mode.clone(),
                         jids: list,

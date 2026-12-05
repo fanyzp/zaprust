@@ -962,6 +962,118 @@ fn status_share_with_mode_follows_a_choice_recorded_under_the_old_number() {
     );
 }
 
+/// The contacts-mode side of the
+/// same follow, after the backend learned to keep the
+/// record's stored list in contacts mode (the list is
+/// dormant there: a syncd Set replaces the record whole,
+/// so a fresh action would erase it). The mirror still
+/// follows the person locally, but the heal is NOT
+/// re-sent: the command discards the list in this mode,
+/// so the write cannot land, and the healed list reaches
+/// the record with the next list-mode write instead.
+#[test]
+fn status_contacts_mode_heals_the_mirror_without_resending_the_list() {
+    const PERSON_A_OLD: &str = "6281111111111@s.whatsapp.net";
+    const PERSON_A_NEW: &str = "6289999999999@s.whatsapp.net";
+    const PERSON_A_LID: &str = "111111111111111@lid";
+    const PERSON_B_JID: &str = "6282222222222@s.whatsapp.net";
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    tx.send(BackendEvent::SavedContacts {
+        contacts: vec![
+            saved_contact(PERSON_A_OLD, "Person A", &[PERSON_A_LID]),
+            saved_contact(PERSON_B_JID, "Person B", &[]),
+        ],
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    app.set_status_privacy("contacts", vec![PERSON_A_OLD.to_owned()]);
+    assert_eq!(
+        status_privacy_writes(&cmd_rx),
+        vec![("contacts".to_owned(), vec![PERSON_A_OLD.to_owned()])],
+        "control: the editor's contacts write left with the list it was given"
+    );
+    tx.send(BackendEvent::SavedContacts {
+        contacts: vec![
+            saved_contact(PERSON_A_NEW, "Person A", &[PERSON_A_LID]),
+            saved_contact(PERSON_B_JID, "Person B", &[]),
+        ],
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(
+        app.panels.updates.status_privacy_list,
+        vec![PERSON_A_NEW.to_owned()],
+        "the mirror still follows the person to the new number in contacts mode"
+    );
+    assert!(
+        status_privacy_writes(&cmd_rx).is_empty(),
+        "no heal write is dispatched in contacts mode: the command keeps the stored list there, so it could not land"
+    );
+}
+
+/// The read-back loop the
+/// contacts guard closes. The record's stored list still
+/// names a person under their retired number; a privacy
+/// state landing heals it in the mirror, and because the
+/// backend (correctly) keeps answering with the stored
+/// list in contacts mode, the same state lands again.
+/// Neither landing may dispatch a heal write: the first
+/// discarded write's own read-back would otherwise
+/// re-trigger the heal on every state, forever, with no
+/// user edit in between.
+#[test]
+fn status_contacts_mode_readback_of_an_unhealed_list_sends_no_heal_write() {
+    const PERSON_A_OLD: &str = "6281111111111@s.whatsapp.net";
+    const PERSON_A_NEW: &str = "6289999999999@s.whatsapp.net";
+    const PERSON_A_LID: &str = "111111111111111@lid";
+    const PERSON_B_JID: &str = "6282222222222@s.whatsapp.net";
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    tx.send(BackendEvent::SavedContacts {
+        contacts: vec![
+            saved_contact(PERSON_A_OLD, "Person A", &[PERSON_A_LID]),
+            saved_contact(PERSON_B_JID, "Person B", &[]),
+        ],
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    tx.send(BackendEvent::SavedContacts {
+        contacts: vec![
+            saved_contact(PERSON_A_NEW, "Person A", &[PERSON_A_LID]),
+            saved_contact(PERSON_B_JID, "Person B", &[]),
+        ],
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let stored = || {
+        let mut state = std::collections::BTreeMap::new();
+        state.insert("statusprivacy".to_owned(), "contacts".to_owned());
+        state.insert("statusprivacy_list".to_owned(), PERSON_A_OLD.to_owned());
+        state
+    };
+    tx.send(BackendEvent::PrivacyState(stored())).unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(
+        app.panels.updates.status_privacy_list,
+        vec![PERSON_A_NEW.to_owned()],
+        "the adopted list heals in the mirror even in contacts mode"
+    );
+    assert!(
+        status_privacy_writes(&cmd_rx).is_empty(),
+        "the heal is not sent back in contacts mode"
+    );
+    tx.send(BackendEvent::PrivacyState(stored())).unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(
+        app.panels.updates.status_privacy_list,
+        vec![PERSON_A_NEW.to_owned()],
+        "the same stored list landing again changes nothing"
+    );
+    assert!(
+        status_privacy_writes(&cmd_rx).is_empty(),
+        "and it dispatches nothing again: no read-back heal loop"
+    );
+}
+
 /// The cross-device
 /// path. The re-point reports land BEFORE the account's
 /// status record is fetched (the phone wrote the exception

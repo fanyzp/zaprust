@@ -2221,14 +2221,36 @@ fn recording_and_own_presence_are_logged_by_the_fake() {
     assert!(lines.contains("own_presence:false"), "log: {lines}");
 }
 
+/// The lock serializing the tests that flip the process-wide
+/// business fixture gate. business_fixture_enabled reads the
+/// WHATSHEAVEN_FAKE_BUSINESS environment variable on every
+/// call, so two such tests running in parallel can clear the
+/// gate under the other test backend thread: a remove_var that
+/// lands while the other test is saving its profile skips the
+/// directory lookup and stores the category id as its name.
+/// Hold the guard for the whole test body. A poisoned lock is
+/// recovered because each test sets the variable itself first.
+static BUSINESS_FIXTURE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The category directory command answers through the
 /// fake like the real backend: with the business fixture
 /// on, the scripted directory lands (a query narrows it
 /// by name), and an injected failure answers the failed
 /// event instead. The fixture gate is process-wide, so
-/// this test sets it for its own run only.
+/// this test holds the shared gate lock and sets it for its
+/// own run only.
 #[test]
 fn business_categories_come_from_the_fixture_and_fail_on_injection() {
+    business_categories_scenario();
+}
+
+/// The category directory scenario, shared with the
+/// concurrent-gate regression test below. Holds the shared
+/// fixture-gate lock for its whole run: the gate is
+/// process-wide, so this scenario sets it, runs, and clears
+/// it before returning.
+fn business_categories_scenario() {
+    let _gate = BUSINESS_FIXTURE_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     std::env::set_var("WHATSHEAVEN_FAKE_BUSINESS", "1");
     let ch = start(FakeBackend::auto());
     ch.commands.send(BackendCommand::FetchBusinessCategories { query: None }).unwrap();
@@ -2277,9 +2299,19 @@ fn business_categories_come_from_the_fixture_and_fail_on_injection() {
 /// only cat-cafe, so selecting cat-bakery from the directory
 /// used to store the id itself as the name until the next
 /// fetch. The fixture gate is process-wide, so this test
-/// sets it for its own run only.
+/// holds the shared gate lock and sets it for its own run
+/// only.
 #[test]
 fn own_business_profile_resolves_new_category_names_from_the_directory() {
+    own_business_profile_scenario();
+}
+
+/// The own-profile scenario, shared with the
+/// concurrent-gate regression test below. Holds the shared
+/// fixture-gate lock for its whole run, like the category
+/// scenario above.
+fn own_business_profile_scenario() {
+    let _gate = BUSINESS_FIXTURE_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     std::env::set_var("WHATSHEAVEN_FAKE_BUSINESS", "1");
     let ch = start(FakeBackend::auto());
     ch.commands
@@ -2315,4 +2347,20 @@ fn own_business_profile_resolves_new_category_names_from_the_directory() {
     );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
     std::env::remove_var("WHATSHEAVEN_FAKE_BUSINESS");
+}
+
+/// The two gate scenarios run under one lock, so they must
+/// stay green when they overlap: run both on two threads at
+/// once, several rounds, and let a round fail if either
+/// scenario trips an assertion. Without the shared lock the
+/// remove_var of one clears the gate under the other test
+/// backend thread and a round fails about half the time.
+#[test]
+fn business_fixture_gate_survives_concurrent_profile_and_category_runs() {
+    for _ in 0..5 {
+        let categories = std::thread::spawn(business_categories_scenario);
+        let profile = std::thread::spawn(own_business_profile_scenario);
+        categories.join().expect("the category scenario runs to its assertions");
+        profile.join().expect("the profile scenario runs to its assertions");
+    }
 }

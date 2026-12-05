@@ -2600,12 +2600,19 @@ mod reaction_tests {
         echo.comment_parent = Some(42);
         app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
         app.session.protocol_ids.insert(echo_app_id, "minted-c1".to_owned());
-        let store = app.session.live.as_ref().unwrap().store.clone().unwrap();
         let mut archived =
             LiveMessage::text("minted-c1", GROUP_JID, None, "a comment", 1_700_000_000, true);
         archived.delivery = Some(backend::DeliveryState::Sending);
         archived.comment_parent_id = Some("post-1".to_owned());
-        store.upsert_message(&archived, 0).unwrap();
+        app.session
+            .live
+            .as_ref()
+            .unwrap()
+            .store
+            .as_ref()
+            .unwrap()
+            .upsert_message(&archived, 0)
+            .unwrap();
 
         app.apply_message_sent(GROUP_JID, "assigned-c1");
 
@@ -2613,7 +2620,8 @@ mod reaction_tests {
         assert_eq!(mirror.len(), 1);
         assert_eq!(mirror[0].1.id, message_id(GROUP_JID, "assigned-c1"));
         assert_eq!(mirror[0].1.delivery, Some(Delivery::Sent));
-        let rows = store.messages(GROUP_JID).unwrap();
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(GROUP_JID).unwrap();
         assert_eq!(rows.len(), 1, "the minted row migrated, not duplicated: {rows:?}");
         assert_eq!(rows[0].0.id, "assigned-c1");
         assert_eq!(rows[0].0.delivery, Some(backend::DeliveryState::Sent));

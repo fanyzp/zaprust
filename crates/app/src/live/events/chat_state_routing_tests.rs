@@ -20,6 +20,20 @@ pub(super) fn live_app() -> (
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
+    // The fixture builds against a throwaway data home,
+    // never the machine's real profile (the shell fixtures'
+    // hermetic-home pattern): App::new loads the persisted
+    // settings from the data dir, so the machine's real
+    // settings.json would seed this harness's controls (the
+    // default timer, the composer drafts) with whatever that
+    // profile holds. A settings file an earlier test in this
+    // process persisted into the throwaway home is dropped
+    // first, so every harness app starts from the built-in
+    // defaults.
+    let temp_home = std::env::temp_dir().join("whatsheaven-chat-state-routing-test-home");
+    let _ = std::fs::create_dir_all(&temp_home);
+    let _ = std::fs::remove_file(temp_home.join("settings.json"));
+    backend::set_data_dir_override(Some(temp_home));
     let mut app = App::new(Args::parse(), &ctx);
     // App::new starts a real live session against this
     // machine's data dir (Args defaults to live), and that
@@ -10026,6 +10040,12 @@ pub(super) fn a_default_timer_pick_on_a_dead_channel_does_not_flip_or_persist() 
     }
     let (mut app, _tx, ctx, cmd_rx) = live_app();
     app.settings.settings_tab = "Privacy & Security";
+    // The state the row clicks leave behind: the picked
+    // page open in the panel and the Privacy page drilled
+    // into its default-timer sub-page, where the duration
+    // radios live in the current settings anatomy.
+    app.shell.settings_dest_open = true;
+    app.panels.privacy_subpage = Some("timer");
     assert_eq!(app.settings.default_ephemeral_secs, 0, "control: the default timer starts off");
     let mut out = paint(&mut app, &ctx, Vec::new(), 0.05);
     for frame in 1..3 {

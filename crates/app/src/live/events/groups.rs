@@ -110,15 +110,28 @@ pub(super) fn try_apply(
             tracing::warn!("channels list failed: {message}");
             app.panels.channel_panel_notice = Some(human_error(&message));
         }
-        BackendEvent::ChannelFound { channel } => {
-            app.panels.channel_panel_notice = None;
-            app.panels.channel_found = Some(channel);
+        BackendEvent::ChannelFound { channel, code } => {
+            // The card belongs to the latest submitted
+            // query only: a late answer for a lookup the
+            // user already superseded restores nothing.
+            if app.panels.channel_lookup_submitted.as_deref() == Some(code.as_str()) {
+                app.panels.channel_panel_notice = None;
+                app.panels.channel_found_query = Some(code);
+                app.panels.channel_found = Some(channel);
+            }
         }
-        BackendEvent::ChannelLookupFailed { message } => {
-            let message = core::crash::scrub_for_display(&message);
-            tracing::warn!("channel lookup failed: {message}");
-            app.panels.channel_found = None;
-            app.panels.channel_panel_notice = Some(human_error(&message));
+        BackendEvent::ChannelLookupFailed { message, code } => {
+            // Same staleness rule as the found card: a
+            // failure for a superseded lookup must not
+            // clear the newer query's card or overwrite
+            // the panel with its error.
+            if app.panels.channel_lookup_submitted.as_deref() == Some(code.as_str()) {
+                let message = core::crash::scrub_for_display(&message);
+                tracing::warn!("channel lookup failed: {message}");
+                app.panels.channel_found = None;
+                app.panels.channel_found_query = None;
+                app.panels.channel_panel_notice = Some(human_error(&message));
+            }
         }
         BackendEvent::ChannelFollowed { channel } => {
             app.panels.channel_follow_pending.remove(&channel.jid);

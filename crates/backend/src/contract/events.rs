@@ -345,11 +345,18 @@ pub enum BackendEvent {
     ChannelFound {
         /// The channel behind the invite code.
         channel: LiveChannel,
+        /// The submitted invite text this answer is for,
+        /// echoed so the app can tell a late answer for a
+        /// superseded query from the answer it waits for.
+        code: String,
     },
     /// A [`BackendCommand::LookupChannel`] found nothing or failed; `message` says which, in user words.
     ChannelLookupFailed {
         /// Why the lookup failed, in user words.
         message: String,
+        /// The submitted invite text this failure is for,
+        /// echoed like [`BackendEvent::ChannelFound`]'s.
+        code: String,
     },
     /// A [`BackendCommand::FollowChannel`] landed: the account now follows the channel.
     ChannelFollowed {

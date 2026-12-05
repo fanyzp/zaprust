@@ -907,9 +907,10 @@ fn channel_list_lookup_follow_and_unfollow_flow() {
         .send(BackendCommand::LookupChannel { code: FAKE_DISCOVERABLE_INVITE.to_owned() })
         .unwrap();
     let found = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelFound { .. }));
-    let BackendEvent::ChannelFound { channel } = &found[found.len() - 1] else {
+    let BackendEvent::ChannelFound { channel, code } = &found[found.len() - 1] else {
         panic!("expected the found channel: {found:?}");
     };
+    assert_eq!(code, FAKE_DISCOVERABLE_INVITE, "the answer echoes the submitted code");
     assert_eq!(channel.jid, FAKE_DISCOVERABLE_CHANNEL_JID);
     assert_eq!(channel.role, crate::LiveChannelRole::Guest);
     assert_eq!(channel.followers, 3_208);
@@ -963,8 +964,9 @@ fn channel_lookup_and_follow_failures_are_typed() {
         .unwrap();
     let failed = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelLookupFailed { .. }));
     assert!(
-        matches!(&failed[failed.len() - 1], BackendEvent::ChannelLookupFailed { .. }),
-        "an unknown code answers with the typed failure: {failed:?}"
+        matches!(&failed[failed.len() - 1], BackendEvent::ChannelLookupFailed { code, .. }
+            if code == "NoSuchChannelCode"),
+        "an unknown code answers with the typed failure echoing its code: {failed:?}"
     );
     ch.commands
         .send(BackendCommand::FollowChannel { jid: FAKE_DISCOVERABLE_CHANNEL_JID.to_owned() })

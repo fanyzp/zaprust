@@ -74,18 +74,28 @@ pub(super) async fn fetch_channels(client: &whatsapp_rust::Client, events: &Even
 
 /// Answers [`BackendCommand::LookupChannel`].
 pub(super) async fn lookup_channel(client: &whatsapp_rust::Client, events: &EventSink, code: &str) {
+    // The events echo the submitted text verbatim, not the
+    // parsed invite code: the app matches an answer to the
+    // query it submitted, and the two differ whenever the
+    // user pasted a full link.
+    let submitted = code.to_owned();
     let Some(code) = invite_code_of(code) else {
         events.emit(BackendEvent::ChannelLookupFailed {
             message: "That does not look like a channel invite link.".to_owned(),
+            code: submitted,
         });
         return;
     };
     match client.newsletter().get_metadata_by_invite(&code).await {
         Ok(meta) => {
-            events.emit(BackendEvent::ChannelFound { channel: channel_from_metadata(&meta) });
+            events.emit(BackendEvent::ChannelFound {
+                channel: channel_from_metadata(&meta),
+                code: submitted,
+            });
         }
         Err(e) => events.emit(BackendEvent::ChannelLookupFailed {
             message: format!("No channel was found for that link: {}", error_words(&e)),
+            code: submitted,
         }),
     }
 }

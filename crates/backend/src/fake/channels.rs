@@ -213,12 +213,14 @@ pub(super) fn try_handle_channels(
             if take_failure(&mut ctx.fail_next, "LookupChannel") {
                 ctx.events.emit(BackendEvent::ChannelLookupFailed {
                     message: "No channel was found for that link: connection lost".to_owned(),
+                    code: code.clone(),
                 });
             } else if let Some(channel) = found {
-                ctx.events.emit(BackendEvent::ChannelFound { channel });
+                ctx.events.emit(BackendEvent::ChannelFound { channel, code: code.clone() });
             } else {
                 ctx.events.emit(BackendEvent::ChannelLookupFailed {
                     message: "No channel in test mode uses that invite link.".to_owned(),
+                    code,
                 });
             }
         }

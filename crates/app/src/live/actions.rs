@@ -1841,8 +1841,10 @@ mod channel_tests {
     #[test]
     pub(super) fn channel_follow_and_lookup_failure_lands_in_the_panel() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
+        app.panels.channel_lookup_submitted = Some("invite-code".to_owned());
         tx.send(BackendEvent::ChannelLookupFailed {
             message: "That channel could not be found. Check the link and try again.".to_owned(),
+            code: "invite-code".to_owned(),
         })
         .unwrap();
         drain_all(&mut app, &ctx);
@@ -1857,6 +1859,7 @@ mod channel_tests {
         );
         tx.send(BackendEvent::ChannelFound {
             channel: channel_meta(CHANNEL_JID, backend::LiveChannelRole::Guest),
+            code: "invite-code".to_owned(),
         })
         .unwrap();
         tx.send(BackendEvent::ChannelFollowed {
@@ -1869,6 +1872,49 @@ mod channel_tests {
             app.panels.channel_found.as_ref().map(|c| c.role),
             Some(backend::LiveChannelRole::Follower),
             "the card flips to following"
+        );
+    }
+
+    /// A late answer for a superseded lookup restores
+    /// nothing, while the current query's answer still
+    /// lands, and a stale failure leaves the current
+    /// card alone.
+    #[test]
+    pub(super) fn channel_found_ignores_a_late_answer_for_a_superseded_lookup() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        app.panels.channel_lookup_submitted = Some("invite-a".to_owned());
+        app.panels.channel_lookup_submitted = Some("invite-b".to_owned());
+        tx.send(BackendEvent::ChannelFound {
+            channel: channel_meta(CHANNEL_JID, backend::LiveChannelRole::Guest),
+            code: "invite-a".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            app.panels.channel_found.is_none(),
+            "a late answer for a superseded lookup restores nothing"
+        );
+        tx.send(BackendEvent::ChannelFound {
+            channel: channel_meta(CHANNEL_JID, backend::LiveChannelRole::Guest),
+            code: "invite-b".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert_eq!(
+            app.panels.channel_found_query.as_deref(),
+            Some("invite-b"),
+            "the card records the query it answers"
+        );
+        assert!(app.panels.channel_found.is_some(), "the current query's answer lands");
+        tx.send(BackendEvent::ChannelLookupFailed {
+            message: "No channel was found for that link.".to_owned(),
+            code: "invite-a".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(
+            app.panels.channel_found.is_some(),
+            "a stale failure leaves the current card alone"
         );
     }
 

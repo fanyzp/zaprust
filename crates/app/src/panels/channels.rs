@@ -862,9 +862,20 @@ impl App {
                             Self::draw_channel_find_skeleton(ui, t);
                             return;
                         }
-                        if let Some(found) = self.panels.channel_found.clone() {
-                            self.draw_channel_found_card(ui, t, &found);
-                            ui.add_space(SP_3);
+                        // The found card answers one query:
+                        // it paints only while the search text
+                        // still reads that query, so editing
+                        // the text hides the stale answer.
+                        let found_matches_query = self
+                            .panels
+                            .channel_found_query
+                            .as_deref()
+                            == Some(self.panels.channel_find_query.trim());
+                        if found_matches_query {
+                            if let Some(found) = self.panels.channel_found.clone() {
+                                self.draw_channel_found_card(ui, t, &found);
+                                ui.add_space(SP_3);
+                            }
                         }
                         let query = self.panels.channel_find_query.trim().to_lowercase();
                         let mut results: Vec<backend::LiveChannel> = self
@@ -923,6 +934,13 @@ impl App {
         }
         if let Some(code) = lookup_code {
             if !code.is_empty() {
+                // A new lookup supersedes the previous
+                // answer at once: the old card's Follow
+                // button must not stay live while the new
+                // query is still unanswered.
+                self.panels.channel_lookup_submitted = Some(code.clone());
+                self.panels.channel_found = None;
+                self.panels.channel_found_query = None;
                 self.panels.channel_panel_notice = None;
                 self.send_backend(BackendCommand::LookupChannel { code });
             }
@@ -1865,6 +1883,88 @@ mod tests {
             }
             _ => None,
         })
+    }
+
+    /// One headless frame of the Find channels page at a
+    /// fixed screen size.
+    fn run_find_page(
+        app: &mut crate::state::App,
+        ctx: &egui::Context,
+        frame: &mut u32,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        *frame += 1;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(f64::from(*frame) * 0.05),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("channel_find_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_channel_find_page(&mut root);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    fn painted_texts(out: &egui::FullOutput) -> Vec<String> {
+        out.shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(shape) => Some(shape.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The found card paints only while the search text
+    /// still reads the query it answers: editing the
+    /// query hides the stale card, so its Follow button
+    /// cannot be reached for a query the user no longer
+    /// asks about.
+    #[test]
+    fn found_card_hides_when_the_query_changes() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.panels.channel_find_page_open = true;
+        app.panels.channel_find_loading = false;
+        app.panels.channel_found = Some(backend::LiveChannel {
+            jid: "123@newsletter".to_owned(),
+            name: "Found Channel Zed".to_owned(),
+            description: String::new(),
+            followers: 42,
+            verified: false,
+            role: backend::LiveChannelRole::Guest,
+            muted: false,
+            follower_muted: false,
+            invite_code: None,
+            created_at: 0,
+        });
+        app.panels.channel_found_query = Some("invite-a".to_owned());
+        app.panels.channel_find_query = "invite-a".to_owned();
+        let mut frame = 0;
+        let out = run_find_page(&mut app, &ctx, &mut frame, Vec::new());
+        let painted = painted_texts(&out);
+        assert!(
+            painted.iter().any(|text| text.contains("Found Channel Zed")),
+            "the card paints for its own query: {painted:?}"
+        );
+        app.panels.channel_find_query = "invite-b".to_owned();
+        let out = run_find_page(&mut app, &ctx, &mut frame, Vec::new());
+        let painted = painted_texts(&out);
+        assert!(
+            painted.iter().all(|text| !text.contains("Found Channel Zed")),
+            "editing the query hides the stale card: {painted:?}"
+        );
     }
 
     /// A demo-mode channel submit creates the channel

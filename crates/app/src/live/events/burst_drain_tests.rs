@@ -4645,6 +4645,7 @@ pub(super) fn preview_falls_back_to_the_view_once_placeholder() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "m2".to_owned(),
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -5105,6 +5106,7 @@ pub(super) fn starred_panel_rebuilds_when_an_unmirrored_star_is_deleted_for_me()
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "s1".to_owned(),
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -5359,6 +5361,7 @@ fn a_receipt_after_an_archive_refresh_and_a_paging_refill_advances_the_preview_t
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: TICK_JID.to_owned(),
         message_id: "proto-old".to_owned(),
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -5452,6 +5455,7 @@ fn a_removal_refresh_flattens_a_multiline_survivors_preview() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "newest".to_owned(),
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);

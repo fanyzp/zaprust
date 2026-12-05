@@ -52,8 +52,7 @@ pub(super) fn try_apply(
             // device. Neither names a chat message, so the
             // generic receipt path (delivery ticks, the
             // receipt log, unread adoption) must not see
-            // them; `apply_status_receipt` files both and
-            // answers neither.
+            // them; `apply_status_receipt` files both and answers neither.
             app.apply_status_receipt(&message_ids, kind, actor.as_deref(), at);
         }
         BackendEvent::Receipt { chat_jid, message_ids, kind, at, actor } => {
@@ -110,8 +109,7 @@ pub(super) fn try_apply(
                 }
                 let log = app.session.receipt_log.entry(mid).or_default();
                 log.push((kind, fmt_time(at)));
-                // The receipt log only feeds the message-info
-                // popover; keep it bounded.
+                // The receipt log only feeds the message-info popover; keep it bounded.
                 if log.len() > 32 {
                     log.drain(..log.len() - 32);
                 }
@@ -989,7 +987,11 @@ pub(super) fn try_apply(
             }
             app.apply_chat_cleared(chat_id, &chat_jid, delete_starred, last_message_timestamp);
         }
-        BackendEvent::MessageDeletedForMe { chat_jid, message_id: pid } => {
+        BackendEvent::MessageDeletedForMe { from_snapshot_replay: true, .. } => {
+            // A replayed delete-for-me is suppressed like a replayed deletion (see the ChatDeleted
+            // arm above): the local archive row survives a resync repair.
+        }
+        BackendEvent::MessageDeletedForMe { chat_jid, message_id: pid, .. } => {
             let chat_id = jid_id(&chat_jid);
             let mid = message_id(&chat_jid, &pid);
             app.conversation.pending_delete_for_me.remove(&mid);

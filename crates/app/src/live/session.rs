@@ -1073,11 +1073,17 @@ impl crate::state::App {
     /// Whether the Settings resync action may run: a session
     /// exists, this device is linked, and no resync is already
     /// running. A session still pairing has no synced state to
-    /// repair, and a dead session cannot act.
+    /// repair, and a dead session cannot act. A lost session
+    /// counts only when it completed a link first: the
+    /// connection stamp the Connected handler sets beside
+    /// `Linked` is the record, and a session that only ever
+    /// waited for a scan has none.
     pub(crate) fn can_resync_app_state(&self) -> bool {
         self.session.live.as_ref().is_some_and(|session| {
             !session.app_state_resyncing
-                && matches!(session.status, LinkStatus::Linked | LinkStatus::Lost(_))
+                && (matches!(session.status, LinkStatus::Linked)
+                    || (matches!(session.status, LinkStatus::Lost(_))
+                        && session.connected_at.is_some()))
         })
     }
 
@@ -2992,6 +2998,26 @@ mod logout_tests {
         assert!(app.session.live.is_none());
     }
 
+    /// A session that lost its connection before ever
+    /// linking cannot resync: it never held synced state.
+    #[test]
+    pub(super) fn resync_refuses_a_lost_session_that_never_linked() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        app.session.live.as_mut().unwrap().status = LinkStatus::Lost("gone".to_owned());
+        assert!(!app.can_resync_app_state());
+    }
+
+    /// A session that linked and then lost its connection
+    /// keeps the action: the link record survives the drop.
+    #[test]
+    pub(super) fn resync_allows_a_lost_session_that_linked_before() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let session = app.session.live.as_mut().unwrap();
+        session.status = LinkStatus::Lost("gone".to_owned());
+        session.connected_at = Some(1_700_000_000);
+        assert!(app.can_resync_app_state());
+    }
+
     /// The completion event releases the latch and replaces
     /// the Busy notice with the success notice: the run the
     /// user started visibly finishes, and the action can run
@@ -3005,7 +3031,7 @@ mod logout_tests {
         assert!(!app.session.live.as_ref().unwrap().app_state_resyncing);
         assert!(app.can_resync_app_state());
         assert_eq!(app.shell.notice.as_ref().map(|n| n.kind), Some(crate::state::NoticeKind::Info));
-        assert_eq!(app.notice_str(), Some("Your account data is back in sync."));
+        assert_eq!(app.notice_str(), Some("Your account data was refreshed from the server."));
     }
 
     /// The failure event releases the latch too and surfaces

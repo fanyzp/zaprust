@@ -161,7 +161,7 @@ impl App {
                 ),
                 None,
             ),
-            BackendEvent::MessageDeletedForMe { chat_jid, message_id } => (
+            BackendEvent::MessageDeletedForMe { chat_jid, message_id, .. } => (
                 "message",
                 format!("MessageDeletedForMe in {chat_jid}: {message_id}"),
                 None,

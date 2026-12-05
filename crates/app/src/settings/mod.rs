@@ -127,7 +127,7 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         id: "chats.resync_app_state",
         tab: "Chats",
         title_en: "Resync app state",
-        keywords: "sync repair resync drift favorites labels privacy out of date",
+        keywords: "sync repair resync drift favorites labels privacy out of date sinkronkan sinkronisasi ulang perbaiki data akun favorit label privasi",
     },
     SettingEntry {
         id: "notifications.messages",
@@ -1493,6 +1493,11 @@ mod tests {
 
     fn result_ids(query: &str) -> Vec<(&'static str, &'static str)> {
         settings_search_results(query).into_iter().map(|(tab, id, _)| (tab, id)).collect()
+    }
+
+    #[test]
+    fn search_finds_the_resync_action_by_its_indonesian_name() {
+        assert!(result_ids("sinkronkan").contains(&("Chats", "chats.resync_app_state")));
     }
 
     #[test]

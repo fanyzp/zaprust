@@ -2832,6 +2832,7 @@ pub(super) fn batched_removals_are_not_undone_by_queued_messages() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "x1".to_owned(),
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -3215,6 +3216,7 @@ pub(super) fn a_batched_delete_of_the_newest_falls_the_preview_back() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "n1".to_owned(),
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -3263,6 +3265,7 @@ pub(super) fn a_delete_of_the_newest_restores_the_survivors_preview_anatomy() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "p1".to_owned(),
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -3368,6 +3371,7 @@ pub(super) fn a_refresh_after_a_restart_keeps_the_revoked_placeholder() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "n1".to_owned(),
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -8746,6 +8750,7 @@ pub(super) fn server_message_deleted_for_me_removes_exactly_that_message() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "m2".to_owned(),
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -8767,6 +8772,7 @@ pub(super) fn server_message_deleted_for_me_removes_exactly_that_message() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "m3".to_owned(),
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -8783,6 +8789,7 @@ pub(super) fn server_message_deleted_for_me_removes_exactly_that_message() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "nope".to_owned(),
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -13710,4 +13717,54 @@ pub(super) fn snapshot_replay_delete_and_clear_leave_the_archive_intact() {
     drain_all(&mut app, &ctx);
     assert!(!archived(&app), "an ordinary delete still removes the archive row");
     assert_eq!(stored(&app), 0, "an ordinary delete still removes stored messages");
+}
+
+/// The same archive rule for a replayed per-message
+/// deletion: a snapshot resync replay re-emits the
+/// account's stored delete-for-me records, and applying
+/// one locally would remove a message the archive still
+/// holds. A replay-tagged delete-for-me leaves the stored
+/// message exactly as it was, while the same event
+/// untagged (the ordinary path) still removes it.
+#[test]
+pub(super) fn snapshot_replay_delete_for_me_leaves_the_archive_intact() {
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    seed_chat(&mut app, &tx, &ctx);
+    let stored = |app: &App| {
+        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
+        store.messages(CHAT_JID).unwrap().len()
+    };
+    tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+        "keep1",
+        CHAT_JID,
+        Some("Sender".to_owned()),
+        "archived history",
+        BASE_TS,
+        false,
+    )))
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(stored(&app), 1, "the message is archived before the replay");
+
+    // The replay's delete-for-me: the stored row survives.
+    tx.send(BackendEvent::MessageDeletedForMe {
+        chat_jid: CHAT_JID.to_owned(),
+        message_id: "keep1".to_owned(),
+        from_snapshot_replay: true,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(stored(&app), 1, "a replayed delete-for-me must not remove the archived message");
+
+    // Control: the same deletion untagged still applies in
+    // full, so the suppression is the tag's doing, not a
+    // broken delete path.
+    tx.send(BackendEvent::MessageDeletedForMe {
+        chat_jid: CHAT_JID.to_owned(),
+        message_id: "keep1".to_owned(),
+        from_snapshot_replay: false,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(stored(&app), 0, "an ordinary delete-for-me still removes the message");
 }

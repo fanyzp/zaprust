@@ -958,7 +958,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn comment_parent_linkage_round_trips() {
         let store = Store::open_in_memory().unwrap();
         let chat = &scripted_chats()[0];
@@ -1028,6 +1027,7 @@ mod tests {
         assert_eq!(msgs[0].id, "assigned-1");
     }
 
+    #[test]
     fn delivery_state_round_trips_and_never_downgrades() {
         // Delivery is persisted synced state. A
         // Read message reloads as Read, a Sent-only message as

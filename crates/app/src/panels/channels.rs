@@ -417,9 +417,13 @@ impl App {
     ) {
         if let Some(id) = clicked {
             self.select_chat_now(id);
+            self.leave_updates_for_the_open_conversation();
         }
         match row_pick {
-            Some((id, ChannelPick::Open)) => self.select_chat_now(id),
+            Some((id, ChannelPick::Open)) => {
+                self.select_chat_now(id);
+                self.leave_updates_for_the_open_conversation();
+            }
             Some((id, ChannelPick::Info)) => self.open_channel_info(id),
             Some((id, ChannelPick::Mute(muted))) => {
                 if let Some(jid) = self.live_jid(id) {
@@ -437,6 +441,20 @@ impl App {
                 self.shell.ui_confirm = Some(UiConfirm::UnfollowChannel { chat_id: id, name });
             }
             None => {}
+        }
+    }
+
+    /// Leaves Updates for the list screen when a channel
+    /// opens from there: selecting a chat only sets
+    /// `conversation_open`, and the shell draws the open
+    /// conversation only on a list screen, while the
+    /// Updates branch draws nothing but the Updates
+    /// surface, so without the switch the channel never
+    /// appears. The list screen is the conversation's
+    /// home; the rail returns to Updates from there.
+    fn leave_updates_for_the_open_conversation(&mut self) {
+        if self.shell.screen == crate::state::Screen::Updates {
+            self.shell.screen = crate::state::Screen::Chats;
         }
     }
 
@@ -1965,6 +1983,42 @@ mod tests {
             painted.iter().all(|text| !text.contains("Found Channel Zed")),
             "editing the query hides the stale card: {painted:?}"
         );
+    }
+
+    /// Opening a followed channel from portrait Updates
+    /// leaves Updates for the list screen: selecting the
+    /// chat alone never showed the conversation, because
+    /// the shell draws it only on a list screen while
+    /// the Updates branch draws just the Updates surface.
+    #[test]
+    fn opening_a_followed_channel_leaves_updates() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        let mut chats = core::model::demo_chats();
+        for chat in &mut chats {
+            chat.messages = core::model::demo_messages_for(chat.id);
+            chat.sync_preview_from_last();
+        }
+        app.chatlist.chats = chats;
+        app.shell.screen = crate::state::Screen::Updates;
+        let channel = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.kind == core::model::ChatKind::Channel)
+            .expect("the demo roster follows a channel")
+            .id;
+        app.apply_channel_row_pick(Some(channel), None);
+        assert_eq!(
+            app.shell.screen,
+            crate::state::Screen::Chats,
+            "the open channel leaves Updates for the list screen"
+        );
+        assert_eq!(app.chatlist.selected_chat, channel, "the channel is the open chat");
+        assert!(app.shell.conversation_open, "the conversation opens over the list");
     }
 
     /// A demo-mode channel submit creates the channel

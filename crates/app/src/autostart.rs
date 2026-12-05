@@ -333,6 +333,18 @@ mod tests {
         assert!(iss.contains("uninsdeletevalue"));
     }
 
+    /// The installer's scheme-key cleanup calls the documented
+    /// Inno Setup 6 function: `RegDeleteKeyIncludingSubkeys` is
+    /// the only key-deleting function the Pascal script support
+    /// library provides, and ISCC rejects any other spelling as
+    /// an unknown identifier, which breaks the installer build.
+    #[test]
+    fn installer_uses_the_documented_key_delete_function() {
+        let iss = include_str!("../../../packaging/windows/whatsheaven.iss");
+        assert!(iss.contains("RegDeleteKeyIncludingSubkeys(HKCU,"));
+        assert!(!iss.contains("RegDeleteKeyIncluding(HKCU,"));
+    }
+
     /// The installer's Run entry is cleanup-only: installation
     /// must not create or replace the value (autostart is
     /// default-off and only the app's own setting writes it),

@@ -379,12 +379,19 @@ impl App {
     /// save error: most callers have nothing to roll back and
     /// ignore it, but a caller that already changed OS state on
     /// the assumption the save landed (the autostart switch)
-    /// must revert on failure.
+    /// must revert on failure. The failure is logged here, at
+    /// the shared boundary, so a caller that ignores the return
+    /// still leaves a diagnostic; the settings document itself
+    /// is never logged.
     pub(crate) fn persist_settings(&self) -> std::io::Result<()> {
-        write_json_file(
+        let result = write_json_file(
             &backend::data_dir().join("settings.json"),
             &self.settings_json().to_string(),
-        )
+        );
+        if let Err(error) = &result {
+            tracing::warn!("could not save settings: {error}");
+        }
+        result
     }
 
     /// The settings document exactly as [`App::persist_settings`]

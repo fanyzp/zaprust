@@ -1355,6 +1355,11 @@ impl crate::state::App {
         // the session was still starting, when there is no live
         // session object left to take.
         self.services.pending_link = None;
+        // The inbox files are the parked link's on-disk
+        // counterpart: a file a second process forwarded but
+        // no poll drained yet would be taken by the next
+        // session's first poll, so logout discards them too.
+        crate::deep_link::discard_link_inbox(&backend::data_dir());
         if self.session.live.take().is_none() {
             return;
         }
@@ -3188,6 +3193,35 @@ mod logout_tests {
         app.services.pending_link = Some("whatsheaven://join/AbC123xYz9876543210qWe".to_owned());
         app.end_live_session();
         assert!(app.services.pending_link.is_none(), "logout clears the parked link");
+    }
+
+    /// Logout drops the inbox files with the session: a link a
+    /// second process forwarded but no poll drained yet must
+    /// not be taken by the next account's first poll. The
+    /// fixture runs against the machine's real data dir, so
+    /// the file's presence is retried once before the logout:
+    /// a parallel test's poll could consume it first, which
+    /// still proves the discard either way.
+    #[test]
+    pub(super) fn logout_drops_the_forwarded_link_files() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let home = backend::data_dir();
+        let _ = crate::deep_link::forward_link(
+            &home,
+            "whatsheaven://chat/6281234567890@s.whatsapp.net",
+        );
+        if !crate::deep_link::inbox_has_files(&home) {
+            let _ = crate::deep_link::forward_link(
+                &home,
+                "whatsheaven://chat/6281234567890@s.whatsapp.net",
+            );
+        }
+        app.end_live_session();
+        assert!(
+            !crate::deep_link::inbox_has_files(&home),
+            "logout discards the forwarded link files"
+        );
+        crate::deep_link::discard_link_inbox(&home);
     }
 
     /// The real backend reports a deregistration failure AFTER

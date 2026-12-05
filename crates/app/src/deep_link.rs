@@ -31,6 +31,16 @@
 //! and running app alike); the `macos-url` crate's
 //! `NSAppleEventManager` handler queues the raw text, and the
 //! same poll drains that queue through the same validation.
+//!
+//! A hidden window runs no egui pass until a repaint is
+//! requested, and the second process that wrote the inbox file
+//! cannot request one, so the inbox watcher wakes the app
+//! whenever a file lands ([`start_inbox_watcher`]), the file
+//! counterpart of the macOS queue's repaint callback. The poll
+//! runs once per frame, from the hidden-window pass, so the
+//! frame's budget is spent exactly once. Logout discards the
+//! inbox unread ([`discard_link_inbox`]), so a forwarded link
+//! can never act on the next account.
 
 use crate::state::{App, Notice, Screen};
 
@@ -49,9 +59,36 @@ const MAX_LINK_LEN: usize = 4096;
 /// reads, and processes an unbounded backlog. Files past the
 /// budget wait for the next frame, oldest first; a file larger
 /// than any link can be is dropped unread, since the parser
-/// rejects it before it can act.
+/// rejects it. The budget is spent by the frame's single
+/// drain (see [`poll_link_inbox`]), never once per poll site.
 const MAX_INBOX_FILES_PER_FRAME: usize = 8;
 const MAX_INBOX_BYTES_PER_FRAME: usize = 16 * 1024;
+
+/// The listing cap per poll: at most this many inbox entries
+/// are collected and sorted before the budget applies, so a
+/// backlog costs a bounded scan instead of a full directory
+/// sort per poll. Four times the file budget, so oversize and
+/// unreadable files ahead of a valid link cannot starve it
+/// for many frames. Files past the cap wait for a later poll;
+/// drained files leave, so the cap never strands a file.
+const MAX_INBOX_LIST_PER_POLL: usize = 32;
+
+/// The inbox budget left in the current frame. A fresh budget
+/// is spent by one [`poll_link_inbox`] call; passing the same
+/// budget to a second drain takes nothing more, which is what
+/// keeps the two passes from doubling it (the poll runs once
+/// per frame, so this is the test seam for that sharing).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct InboxBudget {
+    pub(crate) files: usize,
+    pub(crate) bytes: usize,
+}
+
+impl InboxBudget {
+    pub(crate) fn full() -> Self {
+        Self { files: MAX_INBOX_FILES_PER_FRAME, bytes: MAX_INBOX_BYTES_PER_FRAME }
+    }
+}
 
 /// One validated link payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -276,6 +313,68 @@ pub(crate) fn forward_link(data_dir: &std::path::Path, raw: &str) -> bool {
     true
 }
 
+/// How often the inbox watcher looks for a forwarded link:
+/// fast enough that a clicked link opens the app within a
+/// beat, slow enough that an idle tray resident spends no
+/// measurable time on it (one listing of a usually empty
+/// directory per interval, and a repaint only when a file
+/// is waiting).
+const INBOX_WATCH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// The egui context the inbox watcher wakes, refreshed on
+/// every `App::new`: the watcher thread is process-wide, so
+/// it always wakes the newest app instance.
+static WATCH_CTX: std::sync::Mutex<Option<egui::Context>> = std::sync::Mutex::new(None);
+/// The watcher thread starts once per process.
+static WATCH_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the inbox holds a forwarded link file: one
+/// directory listing, no reads, so the watcher can ask it
+/// on every interval for free.
+pub(crate) fn inbox_has_files(data_dir: &std::path::Path) -> bool {
+    let Ok(read) = std::fs::read_dir(inbox_dir(data_dir)) else {
+        return false;
+    };
+    read.flatten().any(|entry| entry.path().extension().is_some_and(|ext| ext == "link"))
+}
+
+/// Wakes the app when a forwarded link is waiting in the
+/// inbox: a hidden window runs no egui pass until a repaint
+/// is requested, and the second process cannot request one.
+/// Returns whether a wake was requested.
+pub(crate) fn wake_for_inbox(ctx: &egui::Context, data_dir: &std::path::Path) -> bool {
+    if inbox_has_files(data_dir) {
+        ctx.request_repaint();
+        true
+    } else {
+        false
+    }
+}
+
+/// Starts the inbox watcher: a process-lifetime thread that
+/// wakes the app whenever a second process leaves a link in
+/// the inbox, the file counterpart of the macOS queue's
+/// repaint callback. The thread only ever requests repaints.
+/// Called from `App::new`; the first call spawns the thread
+/// and every call refreshes the context it wakes.
+pub(crate) fn start_inbox_watcher(ctx: &egui::Context) {
+    if let Ok(mut slot) = WATCH_CTX.lock() {
+        *slot = Some(ctx.clone());
+    }
+    if WATCH_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("whatsheaven-link-inbox-watch".to_owned()).spawn(
+        || loop {
+            std::thread::sleep(INBOX_WATCH_INTERVAL);
+            let ctx = WATCH_CTX.lock().ok().and_then(|slot| slot.clone());
+            if let Some(ctx) = ctx {
+                wake_for_inbox(&ctx, &backend::data_dir());
+            }
+        },
+    );
+}
+
 /// Reads and deletes inbox files, oldest name first, within
 /// the per-frame budget. Deleting after a successful read gives
 /// at-most-once delivery per file; a crash between read and
@@ -284,21 +383,51 @@ pub(crate) fn forward_link(data_dir: &std::path::Path, raw: &str) -> bool {
 /// irreversible action. Files past the budget stay for the next
 /// frame; a file larger than the longest valid link is dropped
 /// unread, since it can never parse.
-fn drain_inbox(data_dir: &std::path::Path) -> Vec<String> {
-    let dir = inbox_dir(data_dir);
-    let Ok(read) = std::fs::read_dir(&dir) else {
+/// Lists the inbox files for one poll, oldest name first,
+/// capped at [`MAX_INBOX_LIST_PER_POLL`] entries: a backlog
+/// costs a bounded scan, never a full directory sort per poll.
+/// The cap samples the directory's first entries in its own
+/// order and sorts that sample; files past the cap wait for a
+/// later poll, and drained files leave, so no file is
+/// stranded by the sampling.
+fn collect_inbox_entries(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Ok(read) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut paths: Vec<std::path::PathBuf> = read
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "link"))
+        .take(MAX_INBOX_LIST_PER_POLL)
         .collect();
     paths.sort();
+    paths
+}
+
+/// Reads and deletes inbox files, oldest name first, spending
+/// the frame's `budget`. Deleting after a successful read gives
+/// at-most-once delivery per file; a crash between read and
+/// apply loses that one link, which is acceptable because every
+/// payload is a navigation or a confirmation prompt, never an
+/// irreversible action. Files past the budget stay for the next
+/// frame; a file larger than the longest valid link is dropped
+/// unread, since it can never parse.
+///
+/// Every attempted file spends one file slot before it is
+/// read: an oversize file is deleted on its slot and a file
+/// that cannot be read as text spends its slot too, so neither
+/// can slip past the budget by failing to become a link. The
+/// one exception is a file the byte budget defers: it spends
+/// no slot, it only waits, because no work was done on it and
+/// a fresh byte budget always fits a file no larger than the
+/// link cap. A read that fails for an I/O error leaves the file
+/// in place (a transient failure must not lose a link); a file
+/// that is not valid UTF-8 can never parse, so it is dropped
+/// like an oversize file.
+fn drain_inbox(data_dir: &std::path::Path, budget: &mut InboxBudget) -> Vec<String> {
     let mut links = Vec::new();
-    let mut bytes = 0usize;
-    for path in paths {
-        if links.len() >= MAX_INBOX_FILES_PER_FRAME {
+    for path in collect_inbox_entries(&inbox_dir(data_dir)) {
+        if budget.files == 0 {
             break;
         }
         // The size check rides on metadata, not a read: a file
@@ -308,19 +437,47 @@ fn drain_inbox(data_dir: &std::path::Path) -> Vec<String> {
         // frame instead of being read past the cap.
         let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0) as usize;
         if size > MAX_LINK_LEN {
+            budget.files -= 1;
             let _ = std::fs::remove_file(&path);
             continue;
         }
-        if bytes + size > MAX_INBOX_BYTES_PER_FRAME {
+        if budget.bytes < size {
             break;
         }
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            bytes += text.len();
-            links.push(text);
-            let _ = std::fs::remove_file(&path);
+        budget.files -= 1;
+        match std::fs::read(&path) {
+            Ok(bytes) => match String::from_utf8(bytes) {
+                Ok(text) => {
+                    budget.bytes -= text.len();
+                    links.push(text);
+                    let _ = std::fs::remove_file(&path);
+                }
+                Err(_) => {
+                    let _ = std::fs::remove_file(&path);
+                }
+            },
+            Err(_) => {}
         }
     }
     links
+}
+
+/// Drops every inbox file unread: logout's counterpart to
+/// clearing the parked link. A file left behind would be
+/// drained by the next session's poll and could select a
+/// matching chat or prefill an invite for the next account.
+/// Uncapped on purpose: logout is not a frame, and a leftover
+/// past the poll cap would survive it.
+pub(crate) fn discard_link_inbox(data_dir: &std::path::Path) {
+    let Ok(read) = std::fs::read_dir(inbox_dir(data_dir)) else {
+        return;
+    };
+    for entry in read.flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|ext| ext == "link") {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }
 
 /// Brings the window forward the way the tray restore does, so
@@ -417,9 +574,11 @@ fn apply_join_group(app: &mut App, ctx: &egui::Context, raw: &str, code: &str) {
     raise_window(ctx);
 }
 
-/// The per-frame link poll, called from the worker poll: the
-/// cold-start pending link first, then the inbox files within
-/// the frame's budget that the second processes left behind.
+/// The per-frame link poll, called once per frame from the
+/// hidden-window pass (`logic`), which runs before every
+/// visible pass: the cold-start pending link first, then the
+/// inbox files within the frame's budget. One call per frame
+/// is what keeps the budget at eight files and 16 KiB.
 pub(crate) fn poll_link_inbox(app: &mut App, ctx: &egui::Context) {
     if let Some(raw) = app.services.pending_link.take() {
         apply_raw(app, ctx, &raw);
@@ -431,7 +590,8 @@ pub(crate) fn poll_link_inbox(app: &mut App, ctx: &egui::Context) {
     for raw in macos_url::take_urls() {
         apply_raw(app, ctx, &raw);
     }
-    for raw in drain_inbox(&backend::data_dir()) {
+    let mut budget = InboxBudget::full();
+    for raw in drain_inbox(&backend::data_dir(), &mut budget) {
         apply_raw(app, ctx, &raw);
     }
 }
@@ -443,6 +603,20 @@ mod tests {
     fn chat(raw: &str) -> Option<LinkAction> {
         parse_link(raw)
     }
+
+    /// Writes `count` link files with `content` into `dir`'s
+    /// inbox, named oldest-first, so the budget tests share
+    /// one setup instead of repeating it.
+    fn seed_inbox(dir: &std::path::Path, count: usize, content: &[u8]) {
+        let inbox = inbox_dir(dir);
+        std::fs::create_dir_all(&inbox).expect("inbox dir");
+        for i in 0..count {
+            std::fs::write(inbox.join(format!("link-{i:02}.link")), content)
+                .expect("write a link file");
+        }
+    }
+
+    const CHAT_LINK: &str = "whatsheaven://chat/6281234567890@s.whatsapp.net";
 
     #[test]
     fn accepts_user_and_group_chat_links() {
@@ -586,8 +760,7 @@ mod tests {
         // gone; only a live flag on a registry line would delete.
         assert!(
             !iss.lines()
-                .any(|line| line.contains("uninsdeletekey")
-                    && !line.trim_start().starts_with(';')),
+                .any(|line| line.contains("uninsdeletekey") && !line.trim_start().starts_with(';')),
             "no unconditional scheme-key delete survives in the installer"
         );
         assert!(
@@ -619,11 +792,11 @@ mod tests {
         assert!(forward_link(&dir, "whatshaven://join/AbC123xYz9876543210qWe"));
         assert!(!forward_link(&dir, "whatsheaven://chat/not-a-jid"));
         assert!(!forward_link(&dir, "https://example.com/whatever"));
-        let drained = drain_inbox(&dir);
+        let drained = drain_inbox(&dir, &mut InboxBudget::full());
         assert_eq!(drained.len(), 2, "exactly the two valid links arrive: {drained:?}");
         assert!(drained.iter().any(|l| l.contains("chat/6281234567890")));
         assert!(drained.iter().any(|l| l.contains("join/AbC123")));
-        assert!(drain_inbox(&dir).is_empty(), "delivery is at-most-once");
+        assert!(drain_inbox(&dir, &mut InboxBudget::full()).is_empty(), "delivery is at-most-once");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -635,20 +808,12 @@ mod tests {
         let dir = std::env::temp_dir()
             .join(format!("whatsheaven-inbox-budget-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let inbox = inbox_dir(&dir);
-        std::fs::create_dir_all(&inbox).expect("inbox dir");
-        for i in 0..12 {
-            std::fs::write(
-                inbox.join(format!("link-{i:02}.link")),
-                "whatsheaven://chat/6281234567890@s.whatsapp.net",
-            )
-            .expect("write a link file");
-        }
-        let first = drain_inbox(&dir);
+        seed_inbox(&dir, 12, CHAT_LINK.as_bytes());
+        let first = drain_inbox(&dir, &mut InboxBudget::full());
         assert_eq!(first.len(), 8, "one frame drains at most eight files: {}", first.len());
-        let second = drain_inbox(&dir);
+        let second = drain_inbox(&dir, &mut InboxBudget::full());
         assert_eq!(second.len(), 4, "the rest wait for the next frame");
-        assert!(drain_inbox(&dir).is_empty(), "delivery is at-most-once");
+        assert!(drain_inbox(&dir, &mut InboxBudget::full()).is_empty(), "delivery is at-most-once");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -660,17 +825,12 @@ mod tests {
         let dir = std::env::temp_dir()
             .join(format!("whatsheaven-inbox-bytes-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let inbox = inbox_dir(&dir);
-        std::fs::create_dir_all(&inbox).expect("inbox dir");
-        for i in 0..6 {
-            std::fs::write(inbox.join(format!("link-{i:02}.link")), "x".repeat(3000))
-                .expect("write a link file");
-        }
-        let first = drain_inbox(&dir);
+        seed_inbox(&dir, 6, "x".repeat(3000).as_bytes());
+        let first = drain_inbox(&dir, &mut InboxBudget::full());
         assert_eq!(first.len(), 5, "the 16 KiB budget stops after five 3 KiB files");
-        let second = drain_inbox(&dir);
+        let second = drain_inbox(&dir, &mut InboxBudget::full());
         assert_eq!(second.len(), 1, "the rest waits for the next frame");
-        assert!(drain_inbox(&dir).is_empty(), "delivery is at-most-once");
+        assert!(drain_inbox(&dir, &mut InboxBudget::full()).is_empty(), "delivery is at-most-once");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -691,11 +851,149 @@ mod tests {
             "whatsheaven://chat/6281234567890@s.whatsapp.net",
         )
         .expect("write a link file");
-        let drained = drain_inbox(&dir);
+        let drained = drain_inbox(&dir, &mut InboxBudget::full());
         assert_eq!(drained.len(), 1, "only the valid link is returned");
         assert!(drained[0].contains("chat/6281234567890"));
         assert!(!inbox.join("link-00.link").exists(), "the oversize file is dropped");
-        assert!(drain_inbox(&dir).is_empty(), "delivery is at-most-once");
+        assert!(drain_inbox(&dir, &mut InboxBudget::full()).is_empty(), "delivery is at-most-once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A forwarded link wakes the app: the wake fires exactly
+    /// when an inbox file is waiting, so a link that arrives
+    /// while the window is hidden requests the repaint that
+    /// runs the hidden-window pass, and an empty inbox
+    /// requests nothing.
+    #[test]
+    fn inbox_file_wakes_the_app() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatsheaven-inbox-wake-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ctx = egui::Context::default();
+        // A fresh context carries egui's own initial repaint
+        // requests: run empty frames until they settle before
+        // the flag is read.
+        for _ in 0..10 {
+            if !ctx.has_requested_repaint() {
+                break;
+            }
+            let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+            out.textures_delta.clear();
+        }
+        assert!(!ctx.has_requested_repaint(), "the settled context starts quiet");
+        assert!(!wake_for_inbox(&ctx, &dir), "an empty inbox requests no wake");
+        assert!(!ctx.has_requested_repaint(), "no wake without a file");
+        assert!(forward_link(&dir, "whatsheaven://chat/6281234567890@s.whatsapp.net"));
+        assert!(wake_for_inbox(&ctx, &dir), "a waiting file requests the wake");
+        assert!(ctx.has_requested_repaint(), "the wake reaches the context");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Attempted files spend a file slot even when they never
+    /// become a link: twelve oversize files are deleted eight
+    /// in one drain, not all twelve, and the rest wait for the
+    /// next frame.
+    #[test]
+    fn drain_inbox_counts_oversize_files_against_the_budget() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatsheaven-inbox-oversize-budget-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        seed_inbox(&dir, 12, "x".repeat(MAX_LINK_LEN + 1).as_bytes());
+        let inbox = inbox_dir(&dir);
+        let mut budget = InboxBudget::full();
+        let drained = drain_inbox(&dir, &mut budget);
+        assert!(drained.is_empty(), "oversize files never become links");
+        let left = std::fs::read_dir(&inbox).map(|entries| entries.count()).unwrap_or(0);
+        assert_eq!(left, 4, "one drain deletes at most eight attempted files");
+        let drained = drain_inbox(&dir, &mut InboxBudget::full());
+        assert!(drained.is_empty(), "oversize files never become links");
+        assert!(
+            std::fs::read_dir(&inbox).map(|mut e| e.next().is_none()).unwrap_or(true),
+            "a fresh frame's budget takes the rest"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file that cannot be read as text still spends its
+    /// attempt: eight unreadable files leave a ninth valid link
+    /// waiting for the next frame instead of letting the
+    /// unreadable files be retried past the budget.
+    #[test]
+    fn drain_inbox_counts_unreadable_files_against_the_budget() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatsheaven-inbox-unreadable-budget-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        seed_inbox(&dir, 8, &[0xff, 0xfe, 0xfd]);
+        let inbox = inbox_dir(&dir);
+        std::fs::write(inbox.join("link-08.link"), CHAT_LINK).expect("write a link file");
+        let mut budget = InboxBudget::full();
+        let drained = drain_inbox(&dir, &mut budget);
+        assert!(drained.is_empty(), "no link is returned while the budget is spent");
+        assert!(inbox.join("link-08.link").exists(), "the valid link waits");
+        assert!(
+            !inbox.join("link-00.link").exists(),
+            "an unreadable file is dropped, it can never parse"
+        );
+        let drained = drain_inbox(&dir, &mut InboxBudget::full());
+        assert_eq!(drained.len(), 1, "the next frame's budget takes the valid link");
+        assert!(drained[0].contains("chat/6281234567890"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The budget is spent once per frame, not once per poll:
+    /// a second drain on the same budget takes nothing, while
+    /// a fresh budget takes the rest.
+    #[test]
+    fn drain_inbox_shares_one_budget_across_polls() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatsheaven-inbox-shared-budget-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        seed_inbox(&dir, 12, CHAT_LINK.as_bytes());
+        let mut budget = InboxBudget::full();
+        let first = drain_inbox(&dir, &mut budget);
+        assert_eq!(first.len(), 8, "one frame drains at most eight files");
+        let second = drain_inbox(&dir, &mut budget);
+        assert!(second.is_empty(), "the same frame's budget is already spent");
+        let third = drain_inbox(&dir, &mut InboxBudget::full());
+        assert_eq!(third.len(), 4, "a fresh frame's budget takes the rest");
+        assert!(drain_inbox(&dir, &mut InboxBudget::full()).is_empty(), "delivery is at-most-once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One poll lists at most thirty-two inbox entries,
+    /// however large the backlog: the sort stays bounded and
+    /// the rest wait for later polls.
+    #[test]
+    fn inbox_listing_is_capped_per_poll() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatsheaven-inbox-list-cap-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        seed_inbox(&dir, 300, CHAT_LINK.as_bytes());
+        let listed = collect_inbox_entries(&inbox_dir(&dir));
+        assert_eq!(listed.len(), 32, "one poll lists at most thirty-two entries");
+        assert!(
+            listed.windows(2).all(|pair| pair[0] <= pair[1]),
+            "the listed entries are oldest first"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Logout's discard drops every inbox file unread: valid
+    /// links, oversize junk, and files past the poll cap alike.
+    #[test]
+    fn discard_link_inbox_drops_everything_unread() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatsheaven-inbox-discard-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        seed_inbox(&dir, 40, CHAT_LINK.as_bytes());
+        let inbox = inbox_dir(&dir);
+        std::fs::write(inbox.join("other.txt"), "not a link").expect("write a bystander");
+        discard_link_inbox(&dir);
+        assert!(
+            !inbox_has_files(&dir),
+            "no link file survives the discard, past the poll cap or not"
+        );
+        assert!(inbox.join("other.txt").exists(), "a non-link file is left alone");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

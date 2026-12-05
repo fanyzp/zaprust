@@ -119,7 +119,7 @@ end;
 procedure DeleteSchemeKeyIfInstalled(const Scheme: String);
 begin
   if SchemeCommandPointsAtInstall(Scheme) then
-    RegDeleteKeyIncluding(HKCU, 'Software\Classes\' + Scheme);
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\' + Scheme);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

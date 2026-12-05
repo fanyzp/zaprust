@@ -179,7 +179,7 @@ fn utf8_len(first: u8) -> usize {
 /// Whether a body carries any math segment (outside fenced
 /// code, which renders raw): the gate for the whole math path.
 pub(crate) fn has_math(text: &str) -> bool {
-    let mut in_fence = false;
+    let mut in_fence = None;
     text.split('\n').any(|raw| {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         match markdown::block_line(line, &mut in_fence) {
@@ -736,7 +736,7 @@ fn build_body_layout(
     let space_w = space_galley.size().x;
     let mut flow = Flow::new(wrap, leading_px);
     let mut any_math = false;
-    let mut in_fence = false;
+    let mut in_fence = None;
     for raw_line in text.split('\n') {
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
         let Some(block) = markdown::block_line(line, &mut in_fence) else {

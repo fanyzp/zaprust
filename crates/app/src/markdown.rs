@@ -244,16 +244,33 @@ pub(crate) enum BlockLine<'a> {
 }
 
 /// Classifies one line, tracking the fence state across lines.
-/// A fence delimiter line (three backticks at the line's start,
-/// an optional language tag after them) toggles the state and
-/// renders nothing itself.
-pub(crate) fn block_line<'a>(line: &'a str, in_fence: &mut bool) -> Option<BlockLine<'a>> {
+/// A fence delimiter line (three or more backticks at the line's
+/// start, an optional language tag after them) opens or closes
+/// the state and renders nothing itself. The state records the
+/// opening run's length: only a run at least that long closes
+/// the block, so a three-backtick line inside a four-backtick
+/// block stays literal code instead of ending the block early
+/// (and letting the math gate read the lines after it as
+/// formulas).
+pub(crate) fn block_line<'a>(line: &'a str, in_fence: &mut Option<u8>) -> Option<BlockLine<'a>> {
     let trimmed = line.trim_start();
-    if trimmed.starts_with("```") {
-        *in_fence = !*in_fence;
-        return None;
+    let run = trimmed.bytes().take_while(|b| *b == b'`').count();
+    if run >= 3 {
+        match *in_fence {
+            // A shorter run inside the block is code, not a
+            // closing fence.
+            Some(open) if run < open as usize => {}
+            Some(_) => {
+                *in_fence = None;
+                return None;
+            }
+            None => {
+                *in_fence = Some(run as u8);
+                return None;
+            }
+        }
     }
-    if *in_fence {
+    if in_fence.is_some() {
         return Some(BlockLine::Code(line));
     }
     for marker in ["- ", "• "] {
@@ -296,7 +313,7 @@ fn job_mentions(
 ) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
     let plain = FontId::proportional(size);
-    let mut in_fence = false;
+    let mut in_fence = None;
     // Rows are separated by appending the newline before each
     // rendered line after the first, so a fence delimiter (which
     // renders nothing) never leaves a blank row behind, wherever
@@ -886,7 +903,7 @@ mod tests {
 
     #[test]
     fn block_lines_classify_lists_and_fences() {
-        let mut in_fence = false;
+        let mut in_fence = None;
         assert_eq!(
             block_line("- milk", &mut in_fence),
             Some(BlockLine::Item("•  ".to_owned(), "milk"))
@@ -910,14 +927,43 @@ mod tests {
         assert_eq!(block_line("-5 degrees", &mut in_fence), Some(BlockLine::Text("-5 degrees")));
         assert_eq!(block_line("plain", &mut in_fence), Some(BlockLine::Text("plain")));
         assert_eq!(block_line("```", &mut in_fence), None);
-        assert!(in_fence);
+        assert!(in_fence.is_some());
         // Inside a fence, list markers are literal code.
         assert_eq!(
             block_line("- not a list", &mut in_fence),
             Some(BlockLine::Code("- not a list"))
         );
         assert_eq!(block_line("```rust", &mut in_fence), None);
-        assert!(!in_fence);
+        assert!(in_fence.is_none());
+    }
+
+    /// A shorter fence inside a longer block stays code: a
+    /// three-backtick line inside a four-backtick block does
+    /// not close it, so the lines after it (a `$x$` among
+    /// them) still render as literal code, never as math.
+    #[test]
+    fn shorter_fences_stay_code_inside_a_longer_block() {
+        let mut in_fence = None;
+        assert_eq!(block_line("````", &mut in_fence), None);
+        assert_eq!(in_fence, Some(4));
+        assert_eq!(
+            block_line("```", &mut in_fence),
+            Some(BlockLine::Code("```")),
+            "three backticks do not close a four-backtick block"
+        );
+        assert_eq!(
+            block_line("$x$ stays literal", &mut in_fence),
+            Some(BlockLine::Code("$x$ stays literal"))
+        );
+        assert_eq!(block_line("````", &mut in_fence), None);
+        assert!(in_fence.is_none(), "the matching run closes the block");
+        assert_eq!(block_line("$x$ is math again", &mut in_fence), Some(BlockLine::Text("$x$ is math again")));
+        // A longer run closes too: the close needs at least
+        // the opening length, not exactly it.
+        let mut in_fence = None;
+        assert_eq!(block_line("```", &mut in_fence), None);
+        assert_eq!(block_line("`````", &mut in_fence), None);
+        assert!(in_fence.is_none());
     }
 
     #[test]

@@ -487,13 +487,7 @@ pub(super) async fn run_async(
                 tokio::spawn(async move {
                     if let Ok(list) = client_bots.bots().list().await {
                         let offer = super::bots::meta_ai_offer(&list);
-                        let chat_jid = offer.map(|(jid, persona)| {
-                            bot_personas
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                .insert(jid.clone(), persona);
-                            jid
-                        });
+                        let chat_jid = super::bots::record_offer(&bot_personas, offer);
                         sink_bots.emit(BackendEvent::MetaAiOffered { chat_jid });
                     }
                 });

@@ -1700,6 +1700,51 @@ fn channel_comment_carries_its_parent_post_linkage() {
     assert_eq!(upsert.comment_parent_id.as_deref(), Some("post-9"));
 }
 
+/// A comment that arrives wrapped (a device-sent layer from
+/// the phone, or a future-proof envelope) keeps its parent
+/// linkage: the extraction descends the same wrappers the
+/// classifier does instead of reading only the top layer
+/// (CodeRabbit #127: wrapped comments lose their parent
+/// linkage).
+#[test]
+fn wrapped_channel_comment_keeps_its_parent_post_linkage() {
+    let mut target = wa::MessageKey::default();
+    target.remote_jid = Some("12345@g.us".to_owned());
+    target.id = Some("post-9".to_owned());
+    let mut comment = wa::message::CommentMessage::default();
+    comment.message = MessageField::some(wa::Message::text("Threaded under the post"));
+    comment.target_message_key = MessageField::some(target);
+    let mut inner = wa::Message::default();
+    inner.comment_message = MessageField::some(comment);
+
+    let device_sent = wrap_device_sent(inner.clone());
+    assert_eq!(
+        super::super::comments::comment_parent_id_of(&device_sent).as_deref(),
+        Some("post-9"),
+        "a device-sent wrapped comment keeps its parent"
+    );
+
+    let mut envelope = wa::message::FutureProofMessage::default();
+    envelope.message = MessageField::some(inner);
+    let mut enveloped = wa::Message::default();
+    enveloped.group_mentioned_message = MessageField::some(envelope);
+    assert_eq!(
+        super::super::comments::comment_parent_id_of(&enveloped).as_deref(),
+        Some("post-9"),
+        "an enveloped comment keeps its parent"
+    );
+
+    // The history path reads the same extraction, so a wrapped
+    // comment in a history payload files threaded too.
+    let events = history_events("12345@g.us", vec![history_info("c2", false, 300, device_sent)]);
+    let upsert = events.iter().find_map(|e| match e {
+        BackendEvent::MessageUpsert(m) => Some(m),
+        _ => None,
+    });
+    let upsert = upsert.expect("the wrapped comment becomes a message upsert");
+    assert_eq!(upsert.comment_parent_id.as_deref(), Some("post-9"));
+}
+
 /// A comment wrapping media classifies as the media it
 /// wraps, with the media's own caption.
 #[test]

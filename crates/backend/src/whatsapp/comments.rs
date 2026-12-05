@@ -36,13 +36,61 @@ pub(super) async fn send_comment_text(
 /// comments carry no in-payload linkage (the library surfaces
 /// theirs beside the message, on the context), so this helper
 /// is only the plain wrapper's source.
+///
+/// The wrapper is not necessarily the payload's top layer: a
+/// comment sent from a phone arrives inside a device-sent
+/// wrapper, and the future-proof envelopes the classifier
+/// descends (see `classify_unwrapped_deep`) can carry one too.
+/// The extraction follows the same descent, so a wrapped
+/// comment keeps the linkage a top-level one carries.
 pub(super) fn comment_parent_id_of(message: &wa::Message) -> Option<String> {
-    message
-        .comment_message
-        .as_option()
-        .and_then(|comment| comment.target_message_key.as_option())
-        .and_then(|key| key.id.clone())
-        .filter(|id| !id.is_empty())
+    fn direct(msg: &wa::Message) -> Option<String> {
+        msg.comment_message
+            .as_option()
+            .and_then(|comment| comment.target_message_key.as_option())
+            .and_then(|key| key.id.clone())
+            .filter(|id| !id.is_empty())
+    }
+    fn find(msg: &wa::Message, depth: u32) -> Option<String> {
+        if let Some(id) = direct(msg) {
+            return Some(id);
+        }
+        if depth >= 8 {
+            return None;
+        }
+        // The future-proof envelopes, in the classifier's own
+        // list: the real message rides in the envelope's
+        // `message` field.
+        let envelope = msg
+            .bot_invoke_message
+            .as_option()
+            .or_else(|| msg.bot_task_message.as_option())
+            .or_else(|| msg.bot_forwarded_message.as_option())
+            .or_else(|| msg.lottie_sticker_message.as_option())
+            .or_else(|| msg.associated_child_message.as_option())
+            .or_else(|| msg.question_message.as_option())
+            .or_else(|| msg.question_reply_message.as_option())
+            .or_else(|| msg.poll_creation_message_v4.as_option())
+            .or_else(|| msg.group_mentioned_message.as_option())
+            .or_else(|| msg.status_mention_message.as_option())
+            .or_else(|| msg.group_status_mention_message.as_option())
+            .or_else(|| msg.spoiler_message.as_option())
+            .or_else(|| msg.limit_sharing_message.as_option())
+            .or_else(|| msg.audio_sticker_message.as_option())
+            .or_else(|| msg.event_cover_image.as_option())
+            .or_else(|| msg.poll_creation_option_image_message.as_option())
+            .or_else(|| msg.status_add_yours.as_option())
+            .or_else(|| msg.newsletter_scheduled_message.as_option());
+        if let Some(inner) = envelope.and_then(|e| e.message.as_option()) {
+            if let Some(id) = find(inner.get_base_message(), depth + 1) {
+                return Some(id);
+            }
+        }
+        // The library's own wrapper walk (device-sent,
+        // ephemeral, view-once layers): peel it and look again.
+        find(msg.get_base_message(), depth + 1)
+    }
+    find(message, 0)
 }
 
 /// The fields of one [`crate::BackendCommand::SendComment`],

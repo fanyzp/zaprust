@@ -238,19 +238,28 @@ impl App {
                 }
             }
         }
-        ui.add_space(SP_2);
-        // Search owns its own row below the title: the
-        // field sizes from the full row width now that the
-        // title row no longer shares it. The pill itself
-        // is the shared list-panel search component.
-        crate::widgets::search_pill(
-            ui,
-            t,
-            egui::Id::unique("chat_search"),
-            &crate::i18n::t("chats.search_hint"),
-            &mut self.chatlist.search,
-        );
-        ui.add_space(SP_1_5);
+        // The Archived panel carries no search pill: the
+        // native panel opens with its back header, the
+        // explainer and the rows, and searching archived
+        // chats runs from the plain list like every other
+        // search. The pill's entry points already gate on
+        // an empty query, so no typed search can be
+        // stranded by its absence here.
+        if self.shell.screen != crate::state::Screen::Archived {
+            ui.add_space(SP_2);
+            // Search owns its own row below the title: the
+            // field sizes from the full row width now that the
+            // title row no longer shares it. The pill itself
+            // is the shared list-panel search component.
+            crate::widgets::search_pill(
+                ui,
+                t,
+                egui::Id::unique("chat_search"),
+                &crate::i18n::t("chats.search_hint"),
+                &mut self.chatlist.search,
+            );
+            ui.add_space(SP_1_5);
+        }
         // Session state row: while linked, the list says what
         // the session is doing, so an empty or stale list
         // never reads as silently broken. Sync progress

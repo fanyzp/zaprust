@@ -126,7 +126,16 @@ pub(crate) fn borrow_comment_quote(converted: &mut Message, entry: &[(i64, Messa
             if let Some((_, parent)) = entry.iter().find(|(_, m)| m.id == parent_id) {
                 converted.quoted_sender =
                     Some(parent.sender.clone().unwrap_or_else(|| "You".to_owned()));
-                converted.quoted_body = Some(parent.body.clone());
+                // A deleted parent's raw body must not ride
+                // into the quote header: the parent bubble
+                // itself renders the tombstone in its place
+                // (see the bubble's deleted placeholder), so
+                // the borrowed quote names the tombstone too.
+                converted.quoted_body = Some(if parent.deleted && !parent.deleted_by_sender {
+                    "This message was deleted".to_owned()
+                } else {
+                    parent.body.clone()
+                });
             }
         }
     }

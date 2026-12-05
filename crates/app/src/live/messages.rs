@@ -2564,6 +2564,36 @@ mod reaction_tests {
         assert_eq!(row.delivery, Some(Delivery::Sent));
     }
 
+    /// The borrowed quote header of a comment on a deleted
+    /// post shows the tombstone, never the deleted post's raw
+    /// body (CodeRabbit #127: do not borrow the raw body of a
+    /// deleted parent).
+    #[test]
+    fn comment_quote_borrow_shows_the_tombstone_for_a_deleted_parent() {
+        let parent_id = message_id(GROUP_JID, "post-1");
+        let mut parent = Message::theirs(parent_id, "Alice", "the secret announcement", "09:00");
+        parent.deleted = true;
+        let entry = vec![(1_700_000_000, parent)];
+        let mut converted = Message::theirs(9_000_777, "Bob", "a comment", "09:01");
+        converted.comment_parent = Some(parent_id);
+        super::comment::borrow_comment_quote(&mut converted, &entry);
+        assert_eq!(converted.quoted_sender.as_deref(), Some("Alice"));
+        assert_eq!(converted.quoted_body.as_deref(), Some("This message was deleted"));
+        assert!(
+            !converted.quoted_body.as_deref().unwrap().contains("secret"),
+            "a deleted parent's body must never ride into a quote header"
+        );
+
+        // An undeleted parent lends its body as before.
+        let mut parent = Message::theirs(parent_id, "Alice", "the announcement", "09:00");
+        parent.deleted = false;
+        let entry = vec![(1_700_000_000, parent)];
+        let mut converted = Message::theirs(9_000_778, "Bob", "a comment", "09:01");
+        converted.comment_parent = Some(parent_id);
+        super::comment::borrow_comment_quote(&mut converted, &entry);
+        assert_eq!(converted.quoted_body.as_deref(), Some("the announcement"));
+    }
+
     /// A comment send's confirmation names the ID the library
     /// assigned, not the app-minted ID the echo and its archive
     /// row were filed under: the ack migrates the archive row

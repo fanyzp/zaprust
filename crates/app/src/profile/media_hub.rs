@@ -271,6 +271,24 @@ impl App {
         self.media_hub_source(chat).iter().find(|m| m.id == msg_id).cloned()
     }
 
+    /// The archive's starred row for one message: live
+    /// mode's Starred panel lists stars the archive
+    /// holds, and a row the loaded conversation never
+    /// saw resolves only here, so an unstar from that
+    /// panel must look the target up in the same source
+    /// the panel reads from.
+    fn media_hub_archived_star(
+        &self,
+        chat_id: u64,
+        msg_id: u64,
+    ) -> Option<(backend::LiveMessage, i64)> {
+        let store = self.session.live.as_ref()?.store.as_ref()?;
+        store.starred_messages().ok()?.into_iter().find(|(live, _)| {
+            crate::live::jid_id(&live.chat_jid) == chat_id
+                && crate::live::message_id(&live.chat_jid, &live.id) == msg_id
+        })
+    }
+
     /// Stars or unstars one hub item in its own chat:
     /// `App::toggle_star_message` generalised from the
     /// selected chat to the item's chat. The selection
@@ -278,8 +296,32 @@ impl App {
     /// which decides one target state for the selection
     /// as a whole before toggling any item.
     pub(crate) fn media_hub_toggle_star(&mut self, chat_id: u64, msg_id: u64) {
-        let Some(msg) = self.media_hub_message(chat_id, msg_id) else {
-            return;
+        // A starred row the loaded conversation never
+        // saw resolves in the archive instead: in live
+        // mode the Starred panel lists stars the archive
+        // holds, so an unstar from that panel must not
+        // return silently when the in-memory lookup
+        // misses. The archived row also seeds the
+        // protocol identity the live send and the
+        // archive write key on: an unmirrored row was
+        // never filed through the mirror, so neither
+        // session map knows it yet.
+        let (msg, archived_sender_jid) = match self.media_hub_message(chat_id, msg_id) {
+            Some(msg) => (msg, None),
+            None => {
+                let Some((live, flags)) = self.media_hub_archived_star(chat_id, msg_id) else {
+                    return;
+                };
+                let sender_jid = live.sender_jid.clone();
+                if let Some(session) = &mut self.session.live {
+                    session.protocol_ids.insert(msg_id, live.id.clone());
+                    session
+                        .jids
+                        .entry(chat_id)
+                        .or_insert_with(|| live.chat_jid.clone());
+                }
+                (crate::live::to_message_with_flags(&live, flags), sender_jid)
+            }
         };
         let on = !msg.starred;
         if self.session.live.is_some() {
@@ -288,7 +330,11 @@ impl App {
             {
                 let from_me = msg.sender.is_none();
                 let sender_jid = if !from_me && jid.ends_with("@g.us") {
-                    self.session.sender_jids.get(&msg_id).cloned()
+                    self.session
+                        .sender_jids
+                        .get(&msg_id)
+                        .cloned()
+                        .or(archived_sender_jid)
                 } else {
                     None
                 };

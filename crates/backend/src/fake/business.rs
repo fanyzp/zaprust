@@ -322,11 +322,30 @@ pub(super) fn merge_business_update(
         profile.categories = categories
             .iter()
             .map(|id| {
+                // Keep an existing profile name first, then
+                // resolve a newly picked id from the fixture
+                // directory (the picker offers ids the profile
+                // never carried, such as cat-bakery), and only
+                // then fall back to the id itself. The directory
+                // lookup runs only while the business fixture
+                // is on, so a business account without it keeps
+                // the old id fallback.
                 let name = profile
                     .categories
                     .iter()
                     .find(|c| &c.id == id)
-                    .map_or_else(|| id.clone(), |c| c.name.clone());
+                    .map(|c| c.name.clone())
+                    .or_else(|| {
+                        if business_fixture_enabled() {
+                            fixture_business_categories(None)
+                                .into_iter()
+                                .find(|c| &c.id == id)
+                                .map(|c| c.name)
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or_else(|| id.clone());
                 crate::LiveBusinessCategory { id: id.clone(), name }
             })
             .collect();

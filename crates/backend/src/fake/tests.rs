@@ -2269,3 +2269,48 @@ fn business_categories_come_from_the_fixture_and_fail_on_injection() {
     );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
+
+/// A category picked from the directory keeps its display
+/// name on the own profile: the stored profile starts with
+/// only cat-cafe, so selecting cat-bakery from the directory
+/// used to store the id itself as the name until the next
+/// fetch. The fixture gate is process-wide, so this test
+/// sets it for its own run only.
+#[test]
+fn own_business_profile_resolves_new_category_names_from_the_directory() {
+    std::env::set_var("WHATSHEAVEN_FAKE_BUSINESS", "1");
+    let ch = start(FakeBackend::auto());
+    ch.commands
+        .send(BackendCommand::UpdateOwnBusinessProfile {
+            update: crate::LiveBusinessProfileUpdate {
+                categories: Some(vec!["cat-cafe".to_owned(), "cat-bakery".to_owned()]),
+                ..Default::default()
+            },
+        })
+        .unwrap();
+    let saved = collect_until(&ch, &|e| matches!(e, BackendEvent::OwnBusinessProfileSaved));
+    assert!(
+        saved.iter().any(|e| matches!(e, BackendEvent::OwnBusinessProfileSaved)),
+        "the update is saved"
+    );
+    ch.commands.send(BackendCommand::FetchOwnBusinessProfile).unwrap();
+    let events =
+        collect_until(&ch, &|e| matches!(e, BackendEvent::OwnBusinessProfileFetched { .. }));
+    let profile = events
+        .iter()
+        .find_map(|e| match e {
+            BackendEvent::OwnBusinessProfileFetched { profile } => profile.clone(),
+            _ => None,
+        })
+        .expect("the own profile is reported");
+    assert_eq!(
+        profile.categories,
+        vec![
+            crate::LiveBusinessCategory { id: "cat-cafe".to_owned(), name: "Cafe".to_owned() },
+            crate::LiveBusinessCategory { id: "cat-bakery".to_owned(), name: "Bakery".to_owned() },
+        ],
+        "a newly picked directory id resolves to its name, not the id"
+    );
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+    std::env::remove_var("WHATSHEAVEN_FAKE_BUSINESS");
+}

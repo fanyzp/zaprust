@@ -1298,6 +1298,15 @@ impl crate::state::App {
         // can arrive for it after teardown, and the archive on
         // disk is exactly what survives a logout.
         self.record_active_call_at_boundary();
+        // A parked link belongs to the session being ended: it
+        // was parked because that session was not ready to act
+        // on it, so it must not survive into the next session,
+        // where it could select a matching chat or prefill an
+        // invite the next account did not open. Clearing it
+        // before the early return covers a link parked while
+        // the session was still starting, when there is no live
+        // session object left to take.
+        self.services.pending_link = None;
         if self.session.live.take().is_none() {
             return;
         }
@@ -3007,6 +3016,31 @@ mod logout_tests {
         assert!(app.panels.groups.create_search.is_empty());
         assert!(app.panels.groups.create_error.is_none());
         assert!(app.panels.new_chat.search.is_empty());
+    }
+
+    /// Logout drops the parked link with the session: a link
+    /// parked for the ended account is never retried against
+    /// the next one.
+    #[test]
+    pub(super) fn logout_drops_the_parked_link() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        app.services.pending_link =
+            Some("whatsheaven://chat/6281234567890@s.whatsapp.net".to_owned());
+        app.end_live_session();
+        assert!(app.session.live.is_none(), "the session is dropped");
+        assert!(app.services.pending_link.is_none(), "logout clears the parked link");
+    }
+
+    /// A link parked while the session was still starting is
+    /// dropped too: the session is already gone, so there is
+    /// nothing for the retry to act on.
+    #[test]
+    pub(super) fn logout_drops_a_link_parked_before_the_session_started() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        app.session.live = None;
+        app.services.pending_link = Some("whatsheaven://join/AbC123xYz9876543210qWe".to_owned());
+        app.end_live_session();
+        assert!(app.services.pending_link.is_none(), "logout clears the parked link");
     }
 
     /// The real backend reports a deregistration failure AFTER

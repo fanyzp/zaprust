@@ -28,7 +28,7 @@ fn disable_link_previews_update_crosses_the_boundary_inverted() {
                 .from_full_sync(false)
                 .build(),
         );
-        translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
+        translate_event(&event, &sink, &[], &mut super::IdentityBook::default(), false);
         assert!(
             matches!(rx.try_recv(), Ok(BackendEvent::LinkPreviewsChanged { enabled: got }) if got == enabled),
             "disabled={disabled} must arrive as enabled={enabled}"

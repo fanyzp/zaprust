@@ -20,7 +20,7 @@ fn passkey_request_maps_to_passkey_required_verbatim() {
     let event = Event::PairPasskeyRequest(
         PairPasskeyRequest::builder().request_options_json(options.clone()).build(),
     );
-    translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
+    translate_event(&event, &sink, &[], &mut super::IdentityBook::default(), false);
     assert!(matches!(
         rx.try_recv(),
         Ok(BackendEvent::PasskeyRequired { request_options_json }) if request_options_json == options
@@ -39,7 +39,7 @@ fn passkey_confirmation_maps_with_code_and_skip_flag() {
             .skip_handoff_ux(true)
             .build(),
     );
-    translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
+    translate_event(&event, &sink, &[], &mut super::IdentityBook::default(), false);
     assert!(matches!(
         rx.try_recv(),
         Ok(BackendEvent::PasskeyConfirmation { code, skip_handoff_ux })
@@ -57,7 +57,7 @@ fn passkey_error_maps_to_passkey_failed_with_stage() {
     let event = Event::PairPasskeyError(
         PairPasskeyError::builder().error("no credential".to_owned()).continuation(true).build(),
     );
-    translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
+    translate_event(&event, &sink, &[], &mut super::IdentityBook::default(), false);
     assert!(matches!(
         rx.try_recv(),
         Ok(BackendEvent::PasskeyFailed { message, continuation })

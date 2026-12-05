@@ -72,6 +72,7 @@ pub(super) fn translate_event(
     sink: &EventSink,
     own_jids: &[String],
     book: &mut IdentityBook,
+    from_snapshot_replay: bool,
 ) -> (TitleHeals, RetryMarks, LearnedMappings) {
     let mut unresolved_titles: TitleHeals = Vec::new();
     let mut retry_marks: RetryMarks = Vec::new();
@@ -225,7 +226,10 @@ pub(super) fn translate_event(
             // removes the chat and its archive whole, and the app
             // does not track downloaded media per chat, so there
             // is nothing for the media flag to delete.
-            sink.emit(BackendEvent::ChatDeleted { chat_jid: update.jid.to_string() });
+            sink.emit(BackendEvent::ChatDeleted {
+                chat_jid: update.jid.to_string(),
+                from_snapshot_replay,
+            });
         }
         Event::ClearChatUpdate(update) => {
             // App-state sync reporting a chat cleared on
@@ -248,6 +252,7 @@ pub(super) fn translate_event(
                 chat_jid: update.jid.to_string(),
                 delete_starred: update.delete_starred,
                 last_message_timestamp: clear_chat_bound(&update.action),
+                from_snapshot_replay,
             });
         }
         Event::DeleteMessageForMeUpdate(update) => {
@@ -1106,6 +1111,9 @@ mod bot_reply_tests;
 #[cfg(test)]
 #[path = "tests/clear_chat_action_tests.rs"]
 mod clear_chat_action_tests;
+#[cfg(test)]
+#[path = "tests/resync_replay_tests.rs"]
+mod resync_replay_tests;
 #[cfg(test)]
 #[path = "tests/creation_upsert_tests.rs"]
 mod creation_upsert_tests;

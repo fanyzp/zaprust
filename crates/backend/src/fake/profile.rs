@@ -68,6 +68,10 @@ pub(super) fn try_handle_profile(
             ctx.privacy_state.insert(category, "contact_blacklist".to_owned());
             ctx.events.emit(BackendEvent::PrivacyState(ctx.privacy_state.clone()));
         }
+        BackendCommand::ResyncAppState => {
+            let failed = take_failure(&mut ctx.fail_next, "ResyncAppState");
+            resync::emit_resync_result(&ctx.events, &ctx.command_log, failed);
+        }
         BackendCommand::FetchOwnProfile => {
             ctx.events.emit(BackendEvent::OwnProfile(ctx.own_profile_state.clone()));
         }

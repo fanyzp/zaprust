@@ -27,7 +27,7 @@ fn favorite_sticker_update_crosses_the_boundary() {
             .from_full_sync(false)
             .build(),
     );
-    translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
+    translate_event(&event, &sink, &[], &mut super::IdentityBook::default(), false);
     assert!(matches!(
         rx.try_recv(),
         Ok(BackendEvent::StickerFavoriteChanged { ref filehash, favorite: true })
@@ -50,7 +50,7 @@ fn remove_recent_sticker_update_crosses_the_boundary() {
             .from_full_sync(false)
             .build(),
     );
-    translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
+    translate_event(&event, &sink, &[], &mut super::IdentityBook::default(), false);
     assert!(matches!(
         rx.try_recv(),
         Ok(BackendEvent::RecentStickerRemoved { ref filehash }) if filehash == "hash-b"

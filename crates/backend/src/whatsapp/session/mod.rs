@@ -170,6 +170,13 @@ pub(super) struct SessionCtx<'a> {
     pub(super) config: &'a BackendConfig,
     /// Whether outgoing texts get a generated link preview.
     pub(super) link_previews_enabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// A user-triggered app-state resync is running: claimed
+    /// by the dispatch arm, released when the run ends. The
+    /// event translator reads it to tag chat clear/delete
+    /// events the snapshot replay re-emits, so the app can
+    /// suppress their local archive deletion (a repair must
+    /// never wipe the archive).
+    pub(super) app_state_resyncing: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Privacy exception lists this session has set, per category.
     pub(super) privacy_exception_state:
         &'a mut std::collections::HashMap<String, (String, Vec<String>)>,
@@ -386,6 +393,11 @@ pub(super) async fn run_async(
     // because the per-chat send drains (below) read it from their own tasks
     // while the dispatch loop writes it.
     let link_previews_enabled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    // The resync overlap guard (see SessionCtx): the dispatch
+    // arm claims it, the spawned run releases it, and the
+    // event translator reads it to tag replayed deletions.
+    let app_state_resyncing = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let app_state_resyncing_events = app_state_resyncing.clone();
     let link_previews_events = link_previews_enabled.clone();
 
     let bot = match Bot::builder()
@@ -848,6 +860,7 @@ pub(super) async fn run_async(
             let favorites = favorites_events.clone();
             let restriction_checks = restriction_checks_events.clone();
             let link_previews_enabled = link_previews_events.clone();
+            let app_state_resyncing = app_state_resyncing_events.clone();
             #[cfg(feature = "calls")]
             let incoming_slot = call_incoming_events.clone();
             async move {
@@ -895,7 +908,13 @@ pub(super) async fn run_async(
                 let (unresolved, marks, learned_mappings) = {
                     let mut book =
                         identities.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                    translate_event(&event, &sink, &own_jids, &mut book)
+                    translate_event(
+                        &event,
+                        &sink,
+                        &own_jids,
+                        &mut book,
+                        app_state_resyncing.load(std::sync::atomic::Ordering::SeqCst),
+                    )
                 };
                 // A restriction-shaped nack is the one send
                 // failure the library never reports as an error:
@@ -1160,6 +1179,7 @@ pub(super) async fn run_async(
             events: events.clone(),
             config,
             link_previews_enabled: link_previews_enabled.clone(),
+            app_state_resyncing: app_state_resyncing.clone(),
             privacy_exception_state: &mut privacy_exception_state,
             watched_channels: &mut watched_channels,
             pending_history: pending_history_commands.clone(),

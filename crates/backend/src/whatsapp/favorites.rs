@@ -86,6 +86,12 @@ impl FavoritesTracker {
         }
     }
 
+    /// The session's known favorites list: `None` until a
+    /// favorites sync has been recorded this session.
+    pub(crate) fn current(&self) -> Option<Vec<String>> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
     /// Rewrites the synced list with one chat toggled and
     /// adopts the sent list as the known one on success:
     /// favorites are one whole-list record, not a per-chat
@@ -97,7 +103,7 @@ impl FavoritesTracker {
         action: crate::ChatAction,
     ) -> Result<(), whatsapp_rust::AppStateError> {
         let favorite = action == crate::ChatAction::Favorite;
-        let current = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let current = self.current();
         let next = set_chat_favorite(client, current.as_deref(), chat_jid, favorite).await?;
         // A favorites sync that landed while the send was in
         // flight is newer than the list this send was built
@@ -205,4 +211,47 @@ mod tests {
         let adopted = adopt_after_send(Some(&base), sent, Some(&latest), "222@g.us", false);
         assert_eq!(adopted, list(&["111@s.whatsapp.net", "333@s.whatsapp.net"]));
     }
+
+    /// The #129 restart gap, settled at the seam the #126
+    /// resync repair feeds: before any favorites record is
+    /// recorded, the tracker is unsynced and a toggle refuses;
+    /// a `FavoritesUpdate` (which is what a RegularHigh
+    /// snapshot replay re-emits through the session's event
+    /// path, via `record_event`) seeds the record, and the
+    /// same toggle then computes instead of refusing.
+    #[test]
+    fn a_recorded_favorites_update_seeds_the_tracker() {
+        let tracker = FavoritesTracker::new();
+        assert_eq!(tracker.current(), None, "a fresh session knows no favorites");
+        assert_eq!(
+            crate::favorites::next_favorites(tracker.current().as_deref(), "111@s.whatsapp.net", true),
+            Err(crate::favorites::FAVORITES_NOT_SYNCED.to_owned()),
+            "an unseeded tracker refuses the toggle"
+        );
+        let mut action = whatsapp_rust::prelude::wa::sync_action_value::FavoritesAction::default();
+        let mut entry = whatsapp_rust::prelude::wa::sync_action_value::favorites_action::Favorite::default();
+        entry.id = Some("111@s.whatsapp.net".to_owned());
+        action.favorites = vec![entry];
+        let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
+            .expect("valid timestamp");
+        let event = Event::FavoritesUpdate(
+            whatsapp_rust::wacore::types::events::FavoritesUpdate::builder()
+                .timestamp(at)
+                .action(Box::new(action))
+                .from_full_sync(true)
+                .build(),
+        );
+        tracker.record_event(&event);
+        assert_eq!(
+            tracker.current(),
+            Some(list(&["111@s.whatsapp.net"])),
+            "the replayed record is adopted as the session's list"
+        );
+        assert_eq!(
+            crate::favorites::next_favorites(tracker.current().as_deref(), "222@g.us", true),
+            Ok(list(&["111@s.whatsapp.net", "222@g.us"])),
+            "a seeded tracker computes the toggle instead of refusing"
+        );
+    }
+
 }

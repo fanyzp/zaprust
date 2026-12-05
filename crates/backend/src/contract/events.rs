@@ -850,6 +850,15 @@ pub enum BackendEvent {
     ChatDeleted {
         /// Chat JID.
         chat_jid: String,
+        /// Whether this deletion was replayed by a snapshot
+        /// app-state resync (see [`BackendCommand::ResyncAppState`]):
+        /// the replay re-emits the account's stored mutations,
+        /// so a deletion it carries names what the server once
+        /// recorded, not a fresh instruction to wipe the local
+        /// archive. The app suppresses the local archive
+        /// deletion for replayed events; a deletion arriving
+        /// outside a replay (`false`) applies in full.
+        from_snapshot_replay: bool,
     },
     /// A chat's messages were cleared on the server (cleared on the phone, or this client's own
     /// [`BackendCommand::ClearChat`] confirmed back; the chat itself stays in the list). The app removes the cleared
@@ -866,6 +875,29 @@ pub enum BackendEvent {
         /// timestamp (seconds) are cleared; later messages are not the clear's to remove. `None` when the
         /// action carries no bound; the clear then covers the whole chat.
         last_message_timestamp: Option<i64>,
+        /// Whether this clear was replayed by a snapshot
+        /// app-state resync, with the same meaning as
+        /// [`BackendEvent::ChatDeleted`]'s tag: the app
+        /// suppresses the local archive deletion for a
+        /// replayed clear.
+        from_snapshot_replay: bool,
+    },
+    /// A [`BackendCommand::ResyncAppState`] finished with every
+    /// app-state collection synced: the server's snapshot was
+    /// replayed, so the app's synced favorites, labels, privacy
+    /// and chat actions now reflect the server's state. The
+    /// replayed mutations themselves arrive as their usual
+    /// events alongside this one.
+    AppStateResynced,
+    /// A [`BackendCommand::ResyncAppState`] did not complete:
+    /// it never reached the server, another resync was already
+    /// running, or some collections were left unsynced (the
+    /// server refused them, or a retryable failure stopped the
+    /// run). The app keeps the state it already had and shows
+    /// `message` where the resync was attempted.
+    AppStateResyncFailed {
+        /// Why the resync failed, in user words.
+        message: String,
     },
     /// One message was deleted for the account on the server (deleted with "delete for me" on the phone): it is
     /// gone from the account's own view but was not revoked for anyone else. The app removes it from its session

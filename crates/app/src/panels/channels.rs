@@ -1947,7 +1947,8 @@ mod tests {
     fn found_card_hides_when_the_query_changes() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        assert!(app.session.live.is_none(), "the test constructor starts no live session");
         app.session.live = None;
         app.session.live_mode = false;
         app.panels.channel_find_page_open = true;
@@ -1991,7 +1992,8 @@ mod tests {
     fn opening_a_followed_channel_leaves_updates() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        assert!(app.session.live.is_none(), "the test constructor starts no live session");
         app.session.live = None;
         app.session.live_mode = false;
         let mut chats = core::model::demo_chats();

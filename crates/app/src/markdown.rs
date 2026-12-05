@@ -252,20 +252,24 @@ pub(crate) enum BlockLine<'a> {
 /// block stays literal code instead of ending the block early
 /// (and letting the math gate read the lines after it as
 /// formulas).
-pub(crate) fn block_line<'a>(line: &'a str, in_fence: &mut Option<u8>) -> Option<BlockLine<'a>> {
+pub(crate) fn block_line<'a>(line: &'a str, in_fence: &mut Option<usize>) -> Option<BlockLine<'a>> {
     let trimmed = line.trim_start();
     let run = trimmed.bytes().take_while(|b| *b == b'`').count();
     if run >= 3 {
         match *in_fence {
             // A shorter run inside the block is code, not a
             // closing fence.
-            Some(open) if run < open as usize => {}
+            Some(open) if run < open => {}
             Some(_) => {
                 *in_fence = None;
                 return None;
             }
             None => {
-                *in_fence = Some(run as u8);
+                // The run is stored whole: narrowing it to
+                // a byte would wrap a 260-backtick opener
+                // to 4, and a four-backtick line would then
+                // close a block the opener never ended.
+                *in_fence = Some(run);
                 return None;
             }
         }
@@ -967,6 +971,34 @@ mod tests {
         assert_eq!(block_line("```", &mut in_fence), None);
         assert_eq!(block_line("`````", &mut in_fence), None);
         assert!(in_fence.is_none());
+    }
+
+    /// A very long opener keeps its whole length: a
+    /// 260-backtick opener narrowed to a byte would wrap
+    /// to 4, and a four-backtick line would then close a
+    /// block the opener never ended, letting the math gate
+    /// read the lines after it as formulas.
+    #[test]
+    fn a_very_long_opener_keeps_its_whole_length() {
+        let opener = "`".repeat(260);
+        let mut in_fence = None;
+        assert_eq!(block_line(&opener, &mut in_fence), None);
+        assert_eq!(in_fence, Some(260));
+        assert_eq!(
+            block_line("````", &mut in_fence),
+            Some(BlockLine::Code("````")),
+            "four backticks do not close a 260-backtick block"
+        );
+        assert_eq!(
+            block_line("$x$ stays literal", &mut in_fence),
+            Some(BlockLine::Code("$x$ stays literal"))
+        );
+        assert_eq!(block_line(&opener, &mut in_fence), None);
+        assert!(in_fence.is_none(), "the matching run closes the block");
+        assert_eq!(
+            block_line("$x$ is math again", &mut in_fence),
+            Some(BlockLine::Text("$x$ is math again"))
+        );
     }
 
     #[test]

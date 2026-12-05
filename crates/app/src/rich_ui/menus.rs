@@ -1690,7 +1690,7 @@ MenuChoice::ListPick { .. } => {
             ui,
             t,
             crate::icons::Icon::GroupAdd,
-            crate::icons::SIZE_MENU,
+            24.0,
             &crate::i18n::t("chats.new_group"),
         ) {
             *open_group = true;
@@ -1699,7 +1699,7 @@ MenuChoice::ListPick { .. } => {
             ui,
             t,
             crate::icons::Icon::PersonAdd,
-            crate::icons::SIZE_MENU,
+            24.0,
             &crate::i18n::t("chats.new_contact_row"),
         ) {
             *open_form = true;
@@ -1707,12 +1707,13 @@ MenuChoice::ListPick { .. } => {
         // The communities trio fills its disc in the native panel: measured on
         // the native frame, the trio's ink spans 35 px of the 58 px disc (0.60),
         // and the vector construction spans 0.87 of its draw size, so the trio
-        // draws at 28 (ink 24.4 of the 40 px disc, 0.61), the font glyphs at SIZE_MENU.
+        // draws at 34 (ink 29.6 of the 48 pt disc, 0.62); the font glyphs draw
+        // at 24, the same 0.5-of-disc proportion the 40 pt disc carried at 20.
         if new_chat_action_row(
             ui,
             t,
             crate::icons::Icon::Communities,
-            28.0,
+            34.0,
             &crate::i18n::t("community.new"),
         ) {
             *open_community = true;
@@ -2177,6 +2178,10 @@ MenuChoice::ListPick { .. } => {
 /// One action row of the new-chat popup's picker step: an accent disc
 /// carrying the action's glyph in the avatar slot, its label in the text
 /// column, on the shared list row wash. Returns true when clicked.
+/// The disc is 48 across: the native action discs measure 60 px in
+/// the owner's 125%-scale frames (the new-chat references
+/// image-661899f6.png and image-293b9dba.png), which is 48 pt, the
+/// size the contact avatars beside them also carry.
 fn new_chat_action_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -2193,7 +2198,7 @@ fn new_chat_action_row(
         egui::Sense::click(),
     );
     let center = row.avatar_center();
-    ui.painter().circle_filled(center, 20.0, rgb(t.accent));
+    ui.painter().circle_filled(center, 24.0, rgb(t.accent));
     // Native person_add and group_add are filled silhouettes, so those rows
     // take the filled draw; the WDS trio keeps its measured resting draw.
     let draw = if matches!(icon, crate::icons::Icon::PersonAdd | crate::icons::Icon::GroupAdd) {

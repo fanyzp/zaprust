@@ -28,17 +28,13 @@ pub(super) fn try_apply(
         }
         BackendEvent::MessageSendFailed { chat_jid, message_id, failure } => {
             // The failure binds to the named chat's echo for the named protocol ID alone (see
-            // `fail_chat_sending_echo`); sends in flight to
-            // other chats are untouched. A failed TEXT echo
-            // also gives its body back to that chat's
-            // composer draft, the one place the text still
-            // exists once the composer has cleared it, but
-            // only into an empty draft. A failed COMMENT echo
-            // is the exception: no plain draft comes back
-            // (its target is not restored with it); its
-            // Resend is the comment retry. The notice wording
-            // is the app's own, built from the structured
-            // kind (see `send_failure_message`); the backend sent no text with this event.
+            // `fail_chat_sending_echo`); sends in flight to other chats are untouched. A failed
+            // TEXT echo also gives its body back to that chat's composer draft, the one place
+            // the text still exists once the composer has cleared it, but only into an empty
+            // draft. A failed COMMENT echo is the exception: no plain draft comes back (its
+            // target is not restored with it); its Resend is the comment retry. The notice
+            // wording is the app's own, built from the structured kind (see
+            // `send_failure_message`); the backend sent no text with this event.
             if let Some(failed) = app.fail_chat_sending_echo(&chat_jid, &message_id) {
                 if matches!(failed.kind, MessageKind::Text) && failed.comment_parent.is_none() {
                     app.restore_failed_text_draft(jid_id(&chat_jid), &failed.body);
@@ -56,18 +52,14 @@ pub(super) fn try_apply(
             // device. Neither names a chat message, so the
             // generic receipt path (delivery ticks, the
             // receipt log, unread adoption) must not see
-            // them; `apply_status_receipt` files both and
-            // answers neither.
+            // them; `apply_status_receipt` files both and answers neither.
             app.apply_status_receipt(&message_ids, kind, actor.as_deref(), at);
         }
         BackendEvent::Receipt { chat_jid, message_ids, kind, at, actor } => {
-            // An oversized receipt applies in chunks of the
-            // per-frame event cap
-            // `split_receipt_ids`): the remainder re-queues at
-            // the front of the queue as the same receipt
-            // continued, so it lands before any newer event
-            // and the drain's budget check runs between
-            // chunks. Receipt semantics per ID are unchanged;
+            // An oversized receipt applies in chunks of the per-frame event cap
+            // `split_receipt_ids`): the remainder re-queues at the front of the queue as the
+            // same receipt continued, so it lands before any newer event and the drain's
+            // budget check runs between chunks. Receipt semantics per ID are unchanged;
             // only the scheduling is split.
             let (message_ids, remainder) = split_receipt_ids(message_ids, MAX_EVENTS_PER_FRAME);
             if !remainder.is_empty() {
@@ -80,12 +72,10 @@ pub(super) fn try_apply(
                 });
             }
             let chat_id = jid_id(&chat_jid);
-            // A self receipt reports the account holder
-            // reading on another device: its named incoming
-            // messages are adopted as read below (the unread
-            // adoption), and the group cap does not apply to
-            // it, because the actor is the account itself,
-            // not one member among many.
+            // A self receipt reports the account holder reading on another device: its named
+            // incoming messages are adopted as read below (the unread adoption), and the group
+            // cap does not apply to it, because the actor is the account itself, not one
+            // member among many.
             let self_receipt = matches!(kind, ReceiptKind::ReadSelf | ReceiptKind::PlayedSelf);
             for pid in &message_ids {
                 let mid = message_id(&chat_jid, pid);
@@ -119,8 +109,7 @@ pub(super) fn try_apply(
                 }
                 let log = app.session.receipt_log.entry(mid).or_default();
                 log.push((kind, fmt_time(at)));
-                // The receipt log only feeds the message-info
-                // popover; keep it bounded.
+                // The receipt log only feeds the message-info popover; keep it bounded.
                 if log.len() > 32 {
                     log.drain(..log.len() - 32);
                 }
@@ -958,25 +947,28 @@ pub(super) fn try_apply(
             app.apply_chat_read_changed(chat_id, read, unread_count);
             app.note_sync_finishing_patch();
         }
-        BackendEvent::ChatDeleted { chat_jid } => {
+        BackendEvent::ChatDeleted { from_snapshot_replay: true, .. } => {
+            // A deletion replayed by a snapshot resync is a record of what the server once
+            // held, not a fresh instruction: applying it would wipe this chat's local archive
+            // rows, and a repair action must never destroy the archive it is repairing around.
+            // The replay's non-destructive state arrives as its own events and applies as
+            // usual; only the local deletion is suppressed, here at the application layer.
+        }
+        BackendEvent::ChatDeleted { chat_jid, .. } => {
             let chat_id = jid_id(&chat_jid);
             if app.conversation.pending_chat_deletes.remove(&chat_id) {
-                // My own delete, confirmed: its Busy notice
-                // has done its work.
+                // My own delete, confirmed: its Busy notice has done its work.
                 app.clear_busy_notice();
             }
-            // A deletion of a chat the roster actually holds
-            // is a roster change; deleting one it
-            // never held changes nothing.
+            // A deletion of a chat the roster actually holds is a roster change; deleting
+            // one it never held changes nothing.
             let was_present = app.chatlist.chats.iter().any(|c| c.id == chat_id);
-            // The chat's in-flight downloads are untracked
-            // with it, so a landing that arrives afterwards
-            // reads as the deleted chat's (see landing).
+            // The chat's in-flight downloads are untracked with it, so a landing that
+            // arrives afterwards reads as the deleted chat's (see landing).
             landing::untrack_downloads_for_chat(app, chat_id);
             app.apply_chat_deleted(chat_id, &chat_jid);
-            // The removal shifted every row after the deleted
-            // chat: rebuild the position map from the list as
-            // it now stands.
+            // The removal shifted every row after the deleted chat: rebuild the position
+            // map from the list as it now stands.
             if let Some(session) = &mut app.session.live {
                 session.rebuild_chat_positions(&app.chatlist.chats);
                 if was_present {
@@ -984,14 +976,22 @@ pub(super) fn try_apply(
                 }
             }
         }
-        BackendEvent::ChatCleared { chat_jid, delete_starred, last_message_timestamp } => {
+        BackendEvent::ChatCleared { from_snapshot_replay: true, .. } => {
+            // A replayed clear is suppressed like a replayed deletion (see the ChatDeleted
+            // arm above): the local archive rows survive a resync repair.
+        }
+        BackendEvent::ChatCleared { chat_jid, delete_starred, last_message_timestamp, .. } => {
             let chat_id = jid_id(&chat_jid);
             if app.conversation.pending_clears.remove(&chat_id).is_some() {
                 app.clear_busy_notice();
             }
             app.apply_chat_cleared(chat_id, &chat_jid, delete_starred, last_message_timestamp);
         }
-        BackendEvent::MessageDeletedForMe { chat_jid, message_id: pid } => {
+        BackendEvent::MessageDeletedForMe { from_snapshot_replay: true, .. } => {
+            // A replayed delete-for-me is suppressed like a replayed deletion (see the ChatDeleted
+            // arm above): the local archive row survives a resync repair.
+        }
+        BackendEvent::MessageDeletedForMe { chat_jid, message_id: pid, .. } => {
             let chat_id = jid_id(&chat_jid);
             let mid = message_id(&chat_jid, &pid);
             app.conversation.pending_delete_for_me.remove(&mid);

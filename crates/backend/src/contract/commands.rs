@@ -194,6 +194,22 @@ pub enum BackendCommand {
     /// keys alongside the privacy categories; when no audience
     /// has been observed yet the keys are absent, which is not an all-contacts answer.
     FetchStatusPrivacy,
+    /// Resync the account's app state from the server: the
+    /// user-triggered repair for synced state that has drifted
+    /// (favorites, labels, privacy, chat actions like archive,
+    /// pin and mute). The backend rebuilds every app-state
+    /// collection from the server's snapshot
+    /// (`AppStateResyncMode::Snapshot`): the incremental mode
+    /// asks from the library client's own persisted version, so
+    /// it cannot repair drift in this app's mirror, which is
+    /// the drift this command exists for. Answered with
+    /// [`BackendEvent::AppStateResynced`] when every collection
+    /// synced, or [`BackendEvent::AppStateResyncFailed`] when
+    /// the run never reached the server or left collections
+    /// unsynced. A second command while one is already running
+    /// is answered with `AppStateResyncFailed` at once, never
+    /// queued behind the first.
+    ResyncAppState,
     /// Delete (revoke) one of my own status updates. The revoke is itself a status fan-out, so the caller
     /// supplies the audience the post was encrypted for: the app passes the recipient list it used for a post made
     /// this session, or its current saved contacts for a status posted from another device (the best audience it

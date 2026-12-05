@@ -1696,7 +1696,7 @@ fn delete_for_me_command_removes_the_message_and_logs() {
     assert!(
         events.iter().any(|e| matches!(
             e,
-            BackendEvent::MessageDeletedForMe { chat_jid, message_id }
+            BackendEvent::MessageDeletedForMe { chat_jid, message_id, .. }
                 if chat_jid == "10000000001@s.whatsapp.net" && message_id == "fake-1"
         )),
         "the delete-for-me command reports the removal"
@@ -2448,5 +2448,44 @@ fn send_comment_to_a_non_group_chat_is_refused_by_name() {
         }
         other => panic!("expected MessageSendFailed, got {other:?}"),
     }
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+#[test]
+fn resync_app_state_command_is_answered_with_the_completion_event() {
+    let (ch, log) = linked_backend();
+    ch.commands.send(BackendCommand::ResyncAppState).unwrap();
+    let events = collect_until(&ch.events, 5, |e| {
+        matches!(e, BackendEvent::AppStateResynced | BackendEvent::AppStateResyncFailed { .. })
+    });
+    assert!(
+        events.iter().any(|e| matches!(e, BackendEvent::AppStateResynced)),
+        "the resync completes: {events:?}"
+    );
+    let lines = log.lock().unwrap().join("\n");
+    assert!(lines.contains("resync_app_state"), "log: {lines}");
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+#[test]
+fn resync_app_state_failure_is_answered_with_the_failure_event() {
+    let mut fake = FakeBackend::auto();
+    fake.fail_next = vec!["ResyncAppState"];
+    let ch = spawn(fake);
+    ch.commands.send(BackendCommand::ConnectQr).unwrap();
+    let _ = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::Connected { .. }));
+    ch.commands.send(BackendCommand::ResyncAppState).unwrap();
+    let events = collect_until(&ch.events, 5, |e| {
+        matches!(e, BackendEvent::AppStateResynced | BackendEvent::AppStateResyncFailed { .. })
+    });
+    let message = events.iter().find_map(|e| match e {
+        BackendEvent::AppStateResyncFailed { message } => Some(message.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        message.as_deref(),
+        Some("Resyncing account data failed: connection lost"),
+        "the failure event answers the trigger: {events:?}"
+    );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }

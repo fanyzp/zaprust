@@ -170,6 +170,7 @@ impl App {
                 self.persist_settings();
             }
         });
+        self.resync_app_state_card(ui, t);
         if open_theme {
             self.open_theme_dialog();
         }
@@ -177,6 +178,72 @@ impl App {
             let now = ui.ctx().input(|i| i.time);
             self.open_setting(tab, id, now);
         }
+    }
+
+    /// The Sync group on the Chats page: the repair action
+    /// for synced state that has drifted, shown under its own
+    /// group label below the chat settings card.
+    fn resync_app_state_card(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+        chats_group_label(ui, t, &crate::i18n::t("chats_page.sync"));
+        chats_group(ui, |ui| {
+            // The repair action for synced state that has
+            // drifted: the button is live only while a linked
+            // session can act and no resync is already running,
+            // and a run in flight reads as waiting through the
+            // shared loading row like every other wait in the
+            // app. The outcome lands as a notice (the trigger
+            // leaves a Busy one standing), so the result is
+            // visible wherever the user has navigated to by the
+            // time the run finishes.
+            let running = self.session.live.as_ref().is_some_and(|s| s.app_state_resyncing);
+            let can_resync = self.can_resync_app_state();
+            let mut resync = false;
+            if running {
+                row_hl(
+                    ui,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
+                    "chats.resync_app_state",
+                    t,
+                    &crate::i18n::t("chats_page.resync_app_state"),
+                    &crate::i18n::t("chats_page.resync_app_state_caption"),
+                    |ui| {
+                        crate::widgets::loading_row(
+                            ui,
+                            &crate::i18n::t("chats_page.resyncing"),
+                            14.0,
+                            t.text_secondary,
+                        );
+                    },
+                );
+            } else {
+                row_hl(
+                    ui,
+                    &mut self.settings.settings_highlight,
+                    self.settings.motion,
+                    "chats.resync_app_state",
+                    t,
+                    &crate::i18n::t("chats_page.resync_app_state"),
+                    &crate::i18n::t("chats_page.resync_app_state_caption"),
+                    |ui| {
+                        if crate::widgets::button_enabled(
+                            ui,
+                            t,
+                            &crate::i18n::t("chats_page.resync"),
+                            crate::widgets::Btn::Secondary,
+                            can_resync,
+                        )
+                        .clicked()
+                        {
+                            resync = true;
+                        }
+                    },
+                );
+            }
+            if resync {
+                self.start_app_state_resync();
+            }
+        });
     }
 
     /// The spell check row and, behind its expansion

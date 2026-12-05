@@ -228,6 +228,7 @@ fn fake_call_app(
         times: std::collections::HashMap::new(),
         fake: true,
         logout_requested: false,
+        app_state_resyncing: false,
         flags: std::collections::HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: std::collections::HashMap::new(),

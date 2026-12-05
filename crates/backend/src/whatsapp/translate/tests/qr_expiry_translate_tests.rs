@@ -13,6 +13,6 @@ fn qr_codes_exhausted_maps_to_qr_expired() {
     let event = Event::PairingQrCodesExhausted(
         PairingQrCodesExhausted::builder().disconnected(true).build(),
     );
-    translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
+    translate_event(&event, &sink, &[], &mut super::IdentityBook::default(), false);
     assert!(matches!(rx.try_recv(), Ok(BackendEvent::QrExpired)));
 }

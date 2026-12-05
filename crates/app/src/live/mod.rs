@@ -895,6 +895,13 @@ pub(crate) struct LiveSession {
     /// so everything the backend still has to say, including a
     /// deregistration failure, is applied first.
     pub(crate) logout_requested: bool,
+    /// A user-triggered app-state resync is running: claimed
+    /// when the Settings action sends its command, released
+    /// when the backend's resync result event lands. While it
+    /// is set the action stays disabled, so a second trigger
+    /// cannot be sent (the backend guards overlaps too, and
+    /// answers a stray second command with a failure).
+    pub(crate) app_state_resyncing: bool,
     /// Archive flags per numeric message ID (the store's `FLAG_*`
     /// bits: deleted, starred, pinned), preserved across upserts
     /// and persisted in the store.

@@ -27,6 +27,8 @@
 "error.copied" = "Detail kesalahan disalin ke clipboard."
 "error.banner_title" = "Terjadi kesalahan"
 "notice.report_sent" = "Dilaporkan. Terima kasih telah memberi tahu kami tentang"
+"notice.resyncing_app_state" = "Menyinkronkan ulang data akun\u2026"
+"notice.app_state_resynced" = "Data akun sudah disegarkan dari server."
 "notice.group_created" = "Grup dibuat."
 "notice.contact_removed" = "Kontak dihapus."
 "notice.creating_poll" = "Membuat polling…"

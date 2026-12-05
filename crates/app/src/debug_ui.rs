@@ -151,17 +151,17 @@ impl App {
                 format!("ChatReadChanged in {chat_jid}: read={read} unread={unread_count}"),
                 None,
             ),
-            BackendEvent::ChatDeleted { chat_jid } => {
+            BackendEvent::ChatDeleted { chat_jid, .. } => {
                 ("message", format!("ChatDeleted {chat_jid}"), None)
             }
-            BackendEvent::ChatCleared { chat_jid, delete_starred, last_message_timestamp } => (
+            BackendEvent::ChatCleared { chat_jid, delete_starred, last_message_timestamp, .. } => (
                 "message",
                 format!(
                     "ChatCleared in {chat_jid}: delete_starred={delete_starred} bound={last_message_timestamp:?}"
                 ),
                 None,
             ),
-            BackendEvent::MessageDeletedForMe { chat_jid, message_id } => (
+            BackendEvent::MessageDeletedForMe { chat_jid, message_id, .. } => (
                 "message",
                 format!("MessageDeletedForMe in {chat_jid}: {message_id}"),
                 None,

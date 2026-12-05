@@ -41,6 +41,15 @@ pub(super) async fn try_handle_core(
             )
             .await;
         }
+        BackendCommand::ResyncAppState => {
+            super::super::app_state_resync::dispatch_resync(
+                &ctx.client,
+                &ctx.events,
+                &ctx.app_state_resyncing,
+                &ctx.events_translated,
+                &ctx.events_in_flight,
+            );
+        }
         BackendCommand::SendText { .. }
         | BackendCommand::SendMedia { .. }
         | BackendCommand::SendLocation { .. }
@@ -68,8 +77,7 @@ pub(super) async fn try_handle_core(
             }
         }
         BackendCommand::Disconnect => {
-            // The local teardown always happens inside
-            // logout; what can silently fail is the
+            // The local teardown always happens inside logout; what can silently fail is the
             // deregistration reaching the server. Surface
             // that, or the user believes they logged out
             // while the phone still lists this device as

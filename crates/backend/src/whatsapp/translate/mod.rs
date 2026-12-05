@@ -67,11 +67,49 @@ pub(super) fn pairing_error_message(
     }
 }
 
+/// Replay provenance for one library event, read from the
+/// event itself: a record a full sync replayed carries
+/// `from_full_sync`, a live mutation does not. Half of the
+/// manual-resync test (see [`is_manual_resync_replay`]):
+/// on its own it cannot tell the user-triggered repair
+/// from the library's automatic full syncs, which set the
+/// same flag for the initial bootstrap and for snapshot
+/// recoveries.
+pub(super) fn event_from_full_sync(event: &Event) -> bool {
+    match event {
+        Event::DeleteChatUpdate(update) => update.from_full_sync,
+        Event::ClearChatUpdate(update) => update.from_full_sync,
+        Event::DeleteMessageForMeUpdate(update) => update.from_full_sync,
+        _ => false,
+    }
+}
+
+/// Whether one library event is a deletion replayed by the
+/// user-triggered resync repair, and so must be suppressed
+/// instead of applied: both halves have to hold. The event's
+/// own `from_full_sync` says it came from a full-sync replay,
+/// but the library also sets that flag for the automatic
+/// initial full sync and for snapshot recoveries, whose
+/// server deletions the app must still apply; `resync_running`
+/// says a repair run the user asked for is in flight, read by
+/// the session at the moment the event reaches its callback.
+/// A live record during a resync reads false on the first
+/// half, an automatic replay outside a resync reads false
+/// on the second, so neither is ever suppressed. An
+/// automatic replay that arrives while a repair run is in
+/// flight reads true on both halves; that overlap is a
+/// short window after connect, and provenance alone
+/// suppressed every automatic replay always.
+pub(super) fn is_manual_resync_replay(event: &Event, resync_running: bool) -> bool {
+    event_from_full_sync(event) && resync_running
+}
+
 pub(super) fn translate_event(
     event: &Event,
     sink: &EventSink,
     own_jids: &[String],
     book: &mut IdentityBook,
+    from_snapshot_replay: bool,
 ) -> (TitleHeals, RetryMarks, LearnedMappings) {
     let mut unresolved_titles: TitleHeals = Vec::new();
     let mut retry_marks: RetryMarks = Vec::new();
@@ -225,7 +263,10 @@ pub(super) fn translate_event(
             // removes the chat and its archive whole, and the app
             // does not track downloaded media per chat, so there
             // is nothing for the media flag to delete.
-            sink.emit(BackendEvent::ChatDeleted { chat_jid: update.jid.to_string() });
+            sink.emit(BackendEvent::ChatDeleted {
+                chat_jid: update.jid.to_string(),
+                from_snapshot_replay,
+            });
         }
         Event::ClearChatUpdate(update) => {
             // App-state sync reporting a chat cleared on
@@ -248,6 +289,7 @@ pub(super) fn translate_event(
                 chat_jid: update.jid.to_string(),
                 delete_starred: update.delete_starred,
                 last_message_timestamp: clear_chat_bound(&update.action),
+                from_snapshot_replay,
             });
         }
         Event::DeleteMessageForMeUpdate(update) => {
@@ -263,6 +305,7 @@ pub(super) fn translate_event(
             sink.emit(BackendEvent::MessageDeletedForMe {
                 chat_jid: update.chat_jid.to_string(),
                 message_id: update.message_id.clone(),
+                from_snapshot_replay,
             });
         }
         Event::ChatPresence(update) => {
@@ -1142,6 +1185,9 @@ mod qr_expiry_translate_tests;
 #[cfg(test)]
 #[path = "tests/receipt_translate_tests.rs"]
 mod receipt_translate_tests;
+#[cfg(test)]
+#[path = "tests/resync_replay_tests.rs"]
+mod resync_replay_tests;
 #[cfg(test)]
 #[path = "tests/saved_contacts_translate_tests.rs"]
 mod saved_contacts_translate_tests;

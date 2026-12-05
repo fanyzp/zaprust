@@ -62,11 +62,13 @@ pub(super) fn try_handle_profile(
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(format!("privacy_exceptions:{category}:{}", jids.len()));
             }
-            // Mirrors the real backend: contact_blacklist, the
-            // confirmed list under `{category}_exceptions`, re-emitted.
+            // Mirrors the real backend: contact_blacklist, the confirmed list under `{category}_exceptions`, re-emitted.
             ctx.privacy_state.insert(format!("{category}_exceptions"), jids.join(","));
             ctx.privacy_state.insert(category, "contact_blacklist".to_owned());
             ctx.events.emit(BackendEvent::PrivacyState(ctx.privacy_state.clone()));
+        }
+        BackendCommand::ResyncAppState => {
+            resync::handle(ctx);
         }
         BackendCommand::FetchOwnProfile => {
             ctx.events.emit(BackendEvent::OwnProfile(ctx.own_profile_state.clone()));
@@ -88,8 +90,7 @@ pub(super) fn try_handle_profile(
                 }
             }
             // Mirrors the real backend (and the library behind it): an empty name is refused before
-            // anything is applied, the failure is reported, and the unchanged profile is re-emitted so
-            // the UI reconciles with what was kept.
+            // anything is applied, the failure is reported, and the unchanged profile is re-emitted so the UI reconciles with what was kept.
             if name.as_deref().is_some_and(|n| n.trim().is_empty()) {
                 ctx.events.emit(BackendEvent::OwnProfileSaveFailed {
                     message: "Profile change failed: the name cannot be empty.".to_owned(),
@@ -110,8 +111,7 @@ pub(super) fn try_handle_profile(
         }
         BackendCommand::SetLinkPreviews { enabled } => {
             // The fake never fetches a page (demo mode is offline by construction), so the flag is only
-            // recorded like the other preference commands:
-            // the app's plumbing is exercised, nothing is generated.
+            // recorded like the other preference commands: the app's plumbing is exercised, nothing is generated.
             if let Some(log) = &ctx.command_log {
                 log.lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)

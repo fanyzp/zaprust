@@ -260,6 +260,7 @@ impl crate::state::App {
             times: HashMap::new(),
             fake,
             logout_requested: false,
+            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: std::collections::HashSet::new(),
             photo_refs: HashMap::new(),
@@ -1069,6 +1070,45 @@ impl crate::state::App {
         self.shell.screen = crate::state::Screen::Connect;
     }
 
+    /// Whether the Settings resync action may run: a session
+    /// exists, this device is linked, and no resync is already
+    /// running. A session still pairing has no synced state to
+    /// repair, and a dead session cannot act. A lost session
+    /// counts only when it completed a link first: the
+    /// connection stamp the Connected handler sets beside
+    /// `Linked` is the record, and a session that only ever
+    /// waited for a scan has none.
+    pub(crate) fn can_resync_app_state(&self) -> bool {
+        self.session.live.as_ref().is_some_and(|session| {
+            !session.app_state_resyncing
+                && (matches!(session.status, LinkStatus::Linked)
+                    || (matches!(session.status, LinkStatus::Lost(_))
+                        && session.connected_at.is_some()))
+        })
+    }
+
+    /// Starts a user-triggered app-state resync (the Settings >
+    /// Chats repair action): claims the session's resync latch,
+    /// sends the command exactly once, and leaves a Busy notice
+    /// standing so the start is visible; the backend's result
+    /// event replaces it with the outcome. A call while one is
+    /// already running, or without a linked session, sends
+    /// nothing. On a dead command channel the dispatch failure
+    /// is surfaced by `send_backend_outcome` and the latch stays
+    /// unspent, so the action can be tried again.
+    pub(crate) fn start_app_state_resync(&mut self) {
+        if !self.can_resync_app_state() {
+            return;
+        }
+        if !self.send_backend_outcome(BackendCommand::ResyncAppState) {
+            return;
+        }
+        if let Some(session) = &mut self.session.live {
+            session.app_state_resyncing = true;
+        }
+        self.shell.notice = Some(Notice::busy(crate::i18n::t("notice.resyncing_app_state")));
+    }
+
     /// Releases every in-flight operation whose outcome was
     /// settled only by the run that just ended, whether it
     /// ended by logout ([`App::end_live_session`]) or by a
@@ -1122,6 +1162,13 @@ impl crate::state::App {
         // its staged media go with the session. The composer
         // open state is the user's own and stays.
         self.panels.updates.posting = false;
+        // An app-state resync in flight belonged to the ended
+        // session too: its result event can never arrive now,
+        // and the latch gates the Settings repair action, so
+        // it is released with the session.
+        if let Some(session) = &mut self.session.live {
+            session.app_state_resyncing = false;
+        }
         self.panels.updates.pending_media = None;
         // Media fetches in flight belonged to the ended
         // session: their outcome events can never arrive now,
@@ -2234,6 +2281,7 @@ mod qr_gate_tests {
             times: HashMap::new(),
             fake: false,
             logout_requested: false,
+            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: std::collections::HashSet::new(),
             photo_refs: HashMap::new(),
@@ -2572,6 +2620,7 @@ mod logout_tests {
             times: HashMap::new(),
             fake: true,
             logout_requested: false,
+            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: std::collections::HashSet::new(),
             photo_refs: HashMap::new(),
@@ -2913,6 +2962,102 @@ mod logout_tests {
         assert!(!app.can_log_out(), "no second offer while one is in flight");
         app.log_out();
         assert!(sent_commands(&cmd_rx).is_empty(), "no second disconnect");
+    }
+
+    /// Starting a resync sends the command exactly once: the
+    /// latch is claimed, so a repeat call while the run is in
+    /// flight sends nothing, and the start leaves a Busy notice
+    /// standing so the user sees the run begin.
+    #[test]
+    pub(super) fn resync_sends_once_and_latches_until_the_result() {
+        let (mut app, _tx, _ctx, cmd_rx) = live_app();
+        assert!(app.can_resync_app_state());
+        app.start_app_state_resync();
+        let sent = sent_commands(&cmd_rx);
+        assert_eq!(sent.len(), 1, "exactly one command: {sent:?}");
+        assert!(matches!(sent[0], BackendCommand::ResyncAppState));
+        assert!(app.session.live.as_ref().unwrap().app_state_resyncing);
+        assert_eq!(app.shell.notice.as_ref().map(|n| n.kind), Some(crate::state::NoticeKind::Busy));
+        assert!(!app.can_resync_app_state(), "no second offer while one is running");
+        app.start_app_state_resync();
+        assert!(sent_commands(&cmd_rx).is_empty(), "no second command while latched");
+    }
+
+    /// A session that is not linked has no synced state to
+    /// repair, and no session at all is a no-op: neither sends
+    /// the resync command.
+    #[test]
+    pub(super) fn resync_refuses_sessions_that_are_not_linked() {
+        let (mut app, _tx, _ctx, cmd_rx) = live_app();
+        app.session.live.as_mut().unwrap().status = LinkStatus::WaitingQr;
+        assert!(!app.can_resync_app_state());
+        app.start_app_state_resync();
+        assert!(sent_commands(&cmd_rx).is_empty());
+        app.session.live = None;
+        app.start_app_state_resync();
+        assert!(app.session.live.is_none());
+    }
+
+    /// A session that lost its connection before ever
+    /// linking cannot resync: it never held synced state.
+    #[test]
+    pub(super) fn resync_refuses_a_lost_session_that_never_linked() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        app.session.live.as_mut().unwrap().status = LinkStatus::Lost("gone".to_owned());
+        assert!(!app.can_resync_app_state());
+    }
+
+    /// A session that linked and then lost its connection
+    /// keeps the action: the link record survives the drop.
+    #[test]
+    pub(super) fn resync_allows_a_lost_session_that_linked_before() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let session = app.session.live.as_mut().unwrap();
+        session.status = LinkStatus::Lost("gone".to_owned());
+        session.connected_at = Some(1_700_000_000);
+        assert!(app.can_resync_app_state());
+    }
+
+    /// The completion event releases the latch and replaces
+    /// the Busy notice with the success notice: the run the
+    /// user started visibly finishes, and the action can run
+    /// again.
+    #[test]
+    pub(super) fn resync_completion_releases_the_latch_and_reports_success() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        app.start_app_state_resync();
+        tx.send(BackendEvent::AppStateResynced).unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(!app.session.live.as_ref().unwrap().app_state_resyncing);
+        assert!(app.can_resync_app_state());
+        assert_eq!(app.shell.notice.as_ref().map(|n| n.kind), Some(crate::state::NoticeKind::Info));
+        assert_eq!(app.notice_str(), Some("Your account data was refreshed from the server."));
+    }
+
+    /// The failure event releases the latch too and surfaces
+    /// the backend's words as an Error notice, so a failed run
+    /// never leaves the action stuck disabled or the user
+    /// without an answer.
+    #[test]
+    pub(super) fn resync_failure_releases_the_latch_and_reports_the_failure() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        app.start_app_state_resync();
+        tx.send(BackendEvent::AppStateResyncFailed {
+            message: "Resyncing account data failed: connection lost".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(!app.session.live.as_ref().unwrap().app_state_resyncing);
+        assert!(app.can_resync_app_state());
+        assert_eq!(
+            app.shell.notice.as_ref().map(|n| n.kind),
+            Some(crate::state::NoticeKind::Error)
+        );
+        assert!(
+            app.notice_str().is_some_and(|s| s.contains("connection lost")),
+            "the failure words reach the notice: {:?}",
+            app.notice_str()
+        );
     }
 
     /// A session that is not linked has nothing to unlink, and

@@ -19,7 +19,7 @@ fn presence_available_maps_to_online_without_last_seen() {
     let event = Event::Presence(
         PresenceUpdate::builder().from(contact()).status(PresenceStatus::Available).build(),
     );
-    translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
+    translate_event(&event, &sink, &[], &mut super::IdentityBook::default(), false);
     assert!(matches!(
         rx.try_recv(),
         Ok(BackendEvent::PresenceReceived { ref chat_jid, online: true, last_seen: None })
@@ -39,7 +39,7 @@ fn presence_unavailable_carries_the_last_seen_instant() {
             .last_seen(at)
             .build(),
     );
-    translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
+    translate_event(&event, &sink, &[], &mut super::IdentityBook::default(), false);
     assert!(matches!(
         rx.try_recv(),
         Ok(BackendEvent::PresenceReceived { online: false, last_seen: Some(1_700_000_000), .. })

@@ -55,16 +55,21 @@ pub(super) async fn try_handle_messages(
                 }
             }
         }
-        BackendCommand::CreatePoll { chat_jid, question, options, multiple } => {
+        BackendCommand::CreatePoll { chat_jid, question, options, multiple, correct } => {
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
-                    let selectable =
-                        if multiple { u32::try_from(options.len()).unwrap_or(1).max(1) } else { 1 };
-                    match ctx
-                        .client
-                        .polls()
-                        .create(jid.clone(), &question, &options, selectable)
-                        .await
+                    // A quiz is single-select by definition;
+                    // the library fixes its selectable count.
+                    let multiple = multiple && correct.is_none();
+                    match super::super::poll_quiz::create_poll(
+                        &ctx.client,
+                        jid.clone(),
+                        &question,
+                        &options,
+                        multiple,
+                        correct,
+                    )
+                    .await
                     {
                         Ok(created) => {
                             // Cache the creation secret so this poll stays votable for the rest of the session.
@@ -85,6 +90,7 @@ pub(super) async fn try_handle_messages(
                                 &question,
                                 &options,
                                 multiple,
+                                correct,
                                 created.send_result().message_id.as_ref(),
                                 created.secret().as_bytes(),
                                 &created.creator().to_string(),

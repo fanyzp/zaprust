@@ -122,4 +122,3 @@ fn create_quiz_flows_through_the_fake_and_is_votable() {
     );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
-

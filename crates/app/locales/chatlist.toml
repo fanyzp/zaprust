@@ -75,8 +75,6 @@
 "chats_page.resync_app_state_caption" = "If favorites, labels, privacy or chat actions look out of date, rebuild the synced account data from the server. Your chats and messages are not touched."
 "chats_page.resync" = "Resync"
 "chats_page.resyncing" = "Resyncing..."
-"chats_page.keep_archived" = "Keep chats archived"
-"chats_page.keep_archived_caption" = "Archived chats stay archived when new messages arrive"
 "search.messages" = "Messages"
 "search.no_messages" = "No messages found"
 "search.more" = "Showing the {count} most recent matches"

@@ -12,10 +12,17 @@
 //! with emoji, enter to send, and autoplay animated
 //! images. Every row is wired to the behavior it names.
 //!
-//! Keep chats archived is not on this panel: the native
-//! panel does not carry it. Its switch lives in the
-//! Archived panel it describes (see chat_list.rs), and
-//! the persisted key and behavior are unchanged.
+//! Keep chats archived is not on this panel, and it is
+//! not in the Archived panel either: the native Chat
+//! settings panel does not carry it (the vendored WA
+//! Web chats settings drawer and the settings hierarchy
+//! list no archive row, and the owner's native Chat
+//! frame shows none), and the native Archived panel is
+//! its back header, the explainer and the rows only.
+//! The explainer names the switch's real home: Settings
+//! > Chats on the phone. On this client the setting has
+//! no switch; the persisted key and the behavior it
+//! drives are unchanged.
 //!
 //! UNVERIFIED / deferred: the native panel also carries
 //! three media rows, "Media upload quality",

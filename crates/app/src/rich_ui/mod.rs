@@ -266,6 +266,13 @@ impl App {
             }
             self.conversation.composer.draft = msg.body.clone();
             self.conversation.composer.editing_id = Some(msg_id);
+            // The edit target replaces any armed reply or
+            // comment target: the three composer targets are
+            // mutually exclusive, and the submit takes the
+            // edit first, so a target left armed here would
+            // fire on the next plain send instead.
+            self.conversation.composer.reply_to = None;
+            self.conversation.composer.comment_to = None;
         }
     }
 

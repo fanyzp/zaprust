@@ -42,7 +42,7 @@ pub fn export_markdown(chat: &Chat, messages: &[Message], exported_at: &str) -> 
     out.push_str(&format!("{exported_at} · {} messages\n\n---\n\n", messages.len()));
     for msg in messages {
         if is_service_row(msg) {
-            out.push_str(&format!("> _{}_\n\n", msg.body));
+            out.push_str(&format!("> _{}_\n\n", body_text(msg)));
         } else {
             let who = msg.sender.as_deref().unwrap_or("Me");
             out.push_str(&format!("**{who}** ({}):\n\n", msg.time));
@@ -70,7 +70,7 @@ pub fn export_text(chat: &Chat, messages: &[Message], exported_at: &str) -> Stri
     out.push_str(&format!("{} · {exported_at} · {} messages\n\n", chat.title, messages.len()));
     for msg in messages {
         if is_service_row(msg) {
-            out.push_str(&format!("--- {} ---\n", msg.body));
+            out.push_str(&format!("--- {} ---\n", body_text(msg)));
         } else {
             let who = msg.sender.as_deref().unwrap_or("Me");
             out.push_str(&format!("[{}] {who}: {}\n", msg.time, body_text(msg)));
@@ -224,6 +224,22 @@ mod tests {
         let txt = export_text(&chats[0], &msgs, "2026-11-14");
         assert!(txt.contains("[10:00] Me: schedule moved to Thursday (edited)"), "{txt}");
         assert!(txt.contains("[this message was deleted]"), "{txt}");
+    }
+
+    #[test]
+    fn a_deleted_service_notice_exports_as_the_placeholder() {
+        use core::model::{Message, MessageKind};
+        let chats = demo_chats();
+        let mut notice = Message::theirs(30, "Sarah", "the secret notice text", "10:30");
+        notice.kind = MessageKind::System;
+        notice.deleted = true;
+        let msgs = vec![notice];
+        let md = export_markdown(&chats[0], &msgs, "2026-11-14");
+        assert!(md.contains("[this message was deleted]"), "{md}");
+        assert!(!md.contains("the secret notice text"), "deleted notice leaked: {md}");
+        let txt = export_text(&chats[0], &msgs, "2026-11-14");
+        assert!(txt.contains("[this message was deleted]"), "{txt}");
+        assert!(!txt.contains("the secret notice text"), "deleted notice leaked: {txt}");
     }
 
     #[test]

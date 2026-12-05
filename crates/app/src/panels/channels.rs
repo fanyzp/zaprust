@@ -2026,8 +2026,11 @@ mod tests {
     fn demo_channel_create_lands_a_local_channel() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
-        app.session.live = None;
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        assert!(
+            app.session.live.is_none(),
+            "the offline constructor must not start a live session"
+        );
         app.session.live_mode = false;
         app.panels.channel_create_open = true;
         app.panels.channel_create_name = "Weekend Builds".to_owned();

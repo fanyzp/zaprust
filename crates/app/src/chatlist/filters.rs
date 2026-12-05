@@ -306,6 +306,22 @@ impl App {
     }
 }
 
+/// The lists-create roster: the people and groups the
+/// create page and its member picker offer, in roster
+/// order. Locked chats are excluded like archived ones:
+/// the picker paints titles (and avatars) with no
+/// folder-code check, so a locked chat must never reach
+/// it. Channels are not list members either.
+pub(crate) fn lists_create_roster(chats: &[Chat]) -> Vec<(u64, String, bool)> {
+    chats
+        .iter()
+        .filter(|c| {
+            !c.archived && !c.locked && matches!(c.kind, ChatKind::Dm | ChatKind::Group)
+        })
+        .map(|c| (c.id, c.title.clone(), c.kind == ChatKind::Group))
+        .collect()
+}
+
 impl App {
     /// The lists create page (and the member picker over
     /// it): replaces the chat list while the draft is open,
@@ -320,15 +336,10 @@ impl App {
         let mut open_picker = false;
         let mut toggle: Option<u64> = None;
         let mut remove: Option<u64> = None;
-        // The roster rows both bodies paint: people and
-        // groups, unarchived, in roster order.
-        let roster: Vec<(u64, String, bool)> = self
-            .chatlist
-            .chats
-            .iter()
-            .filter(|c| !c.archived && matches!(c.kind, ChatKind::Dm | ChatKind::Group))
-            .map(|c| (c.id, c.title.clone(), c.kind == ChatKind::Group))
-            .collect();
+        // The roster rows both bodies paint (see
+        // [`lists_create_roster`]).
+        let roster: Vec<(u64, String, bool)> =
+            lists_create_roster(&self.chatlist.chats);
         let panel = self
             .list_panel(root)
             .frame(
@@ -1191,6 +1202,38 @@ mod filter_row_tests {
         assert!(
             painted.iter().any(|text| text.contains("Keluarga")),
             "the dropdown lists the new list: {painted:?}"
+        );
+    }
+
+    /// A locked chat never reaches the lists-create
+    /// roster: the picker paints titles with no
+    /// folder-code check, so locking must hide the row
+    /// even when the chat is not archived.
+    #[test]
+    fn lists_create_roster_excludes_locked_chats() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        for chat in &mut app.chatlist.chats {
+            match chat.id {
+                // A locked DM and a locked group: both stay
+                // out even though neither is archived.
+                2 | 6 => chat.locked = true,
+                // An archived group stays out as before.
+                3 => chat.archived = true,
+                _ => {}
+            }
+        }
+        let roster = super::lists_create_roster(&app.chatlist.chats);
+        let ids: Vec<u64> = roster.iter().map(|(id, _, _)| *id).collect();
+        assert!(!ids.contains(&2), "a locked DM stays out of the picker: {ids:?}");
+        assert!(!ids.contains(&6), "a locked group stays out of the picker: {ids:?}");
+        assert!(!ids.contains(&3), "an archived group stays out of the picker: {ids:?}");
+        assert!(!ids.contains(&5), "a channel is never a list member: {ids:?}");
+        assert!(ids.contains(&13), "an unlocked DM still offers itself: {ids:?}");
+        assert!(ids.contains(&1), "an unlocked group still offers itself: {ids:?}");
+        assert!(
+            roster.iter().find(|(id, _, _)| *id == 1).is_some_and(|(_, _, group)| *group),
+            "the group flag rides the roster row: {roster:?}"
         );
     }
 }

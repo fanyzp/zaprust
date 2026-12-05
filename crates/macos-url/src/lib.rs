@@ -278,9 +278,15 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn launch_notification_is_appkits_published_name() {
+        // SAFETY: the constant is AppKit's published
+        // notification name, an immutable string constant that
+        // is valid for the life of the process; reading it only
+        // compares its value, which is what the production
+        // observer setup does with the same static.
+        let published = unsafe { objc2_app_kit::NSApplicationWillFinishLaunchingNotification };
         assert_eq!(
-            objc2_app_kit::NSApplicationWillFinishLaunchingNotification,
-            objc2_foundation::NSString::from_str("NSApplicationWillFinishLaunchingNotification")
+            published,
+            &*objc2_foundation::NSString::from_str("NSApplicationWillFinishLaunchingNotification")
         );
     }
 

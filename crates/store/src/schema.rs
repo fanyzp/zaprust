@@ -48,14 +48,25 @@ impl Store {
         //
         // cache_size is a deliberate residency decision:
         // the archive's page cache is capped
-        // at 8 MiB (the negative form counts KiB) instead of
+        // at 64 MiB (the negative form counts KiB) instead of
         // inheriting whatever default the library ships, so
         // the store's share of the process footprint is a
-        // chosen bound. The working set the sync and paging
-        // paths touch is far smaller; the sync replay harness
-        // guards the timing.
+        // chosen bound. 64 MiB keeps the hot index and recent
+        // message pages resident for archives that grow to
+        // hundreds of MiB; the sync replay harness guards the
+        // timing.
+        //
+        // synchronous = NORMAL is the standard WAL trade:
+        // the database stays consistent after a crash (it
+        // cannot corrupt the archive), and SQLite only syncs
+        // at checkpoints instead of on every commit. An OS
+        // crash or power loss can lose the most recently
+        // committed transactions that had not yet been synced
+        // at a checkpoint. That is acceptable here because
+        // this archive is a companion cache whose source of
+        // truth is the WhatsApp server, so history re-syncs.
         conn.execute_batch(
-        "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA cache_size = -8000;",
+        "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA cache_size = -65536; PRAGMA synchronous = NORMAL;",
     )?;
         let store = Self {
             conn,

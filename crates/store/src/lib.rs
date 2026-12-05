@@ -577,14 +577,24 @@ mod tests {
         assert_eq!(store.chat_labels().unwrap().len(), 1, "the associations still read");
     }
 
-    /// The store's page cache is the deliberate 8 MiB bound
+    /// The store's page cache is the deliberate 64 MiB bound
     /// init sets, not the library default.
     #[test]
     fn page_cache_is_the_deliberate_bound() {
         let store = Store::open_in_memory().unwrap();
         let cache_size: i64 =
             store.conn.query_row("PRAGMA cache_size", [], |row| row.get(0)).unwrap();
-        assert_eq!(cache_size, -8000, "the cache bound is the chosen 8 MiB");
+        assert_eq!(cache_size, -65536, "the cache bound is the chosen 64 MiB");
+    }
+
+    /// WAL connections run with synchronous = NORMAL (1), the
+    /// setting init chooses, not the WAL default FULL (2).
+    #[test]
+    fn synchronous_is_normal_under_wal() {
+        let store = Store::open_in_memory().unwrap();
+        let synchronous: i64 =
+            store.conn.query_row("PRAGMA synchronous", [], |row| row.get(0)).unwrap();
+        assert_eq!(synchronous, 1, "synchronous is the chosen NORMAL");
     }
 
     /// The call history round-trips every field and reads back

@@ -23,4 +23,11 @@ repository.workspace = true
 # Apple Event type codes the registration call is typed with.
 # macOS only: no other platform compiles these.
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "objc2-core-services"] }
+objc2-foundation = { version = "0.3", features = ["NSAppleEventManager", "NSAppleEventDescriptor", "NSNotification", "NSString", "objc2-core-services"] }
+# The launch notification the handler registration observes
+# (lib.rs): AppKit's published constant, so the observed name
+# can never drift from the framework's.
+objc2-app-kit = { version = "0.3", features = ["NSApplication"] }
+# The observer block (lib.rs), the same version objc2 0.6
+# itself uses.
+block2 = "0.6"

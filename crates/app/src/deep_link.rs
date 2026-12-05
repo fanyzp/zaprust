@@ -44,6 +44,15 @@ pub(crate) const SCHEMES: [&str; 2] = ["whatsheaven", "whatshaven"];
 /// running app read.
 const MAX_LINK_LEN: usize = 4096;
 
+/// The per-frame inbox budget: at most eight files and 16 KiB
+/// of reads per frame, so one frame never collects, sorts,
+/// reads, and processes an unbounded backlog. Files past the
+/// budget wait for the next frame, oldest first; a file larger
+/// than any link can be is dropped unread, since the parser
+/// rejects it before it can act.
+const MAX_INBOX_FILES_PER_FRAME: usize = 8;
+const MAX_INBOX_BYTES_PER_FRAME: usize = 16 * 1024;
+
 /// One validated link payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LinkAction {
@@ -187,9 +196,12 @@ pub(crate) fn windows_open_command(exec_path: &std::path::Path) -> String {
 /// executable (both schemes in [`SCHEMES`]). The portable
 /// executable's only registration path; the installer's
 /// `[Registry]` section writes the identical keys. Compare-first,
-/// like the autostart reconcile. A no-op off Windows: Linux
-/// registers through the desktop entry and macOS through the
-/// bundle's `CFBundleURLTypes`.
+/// like the autostart reconcile. Uninstall removes a scheme key
+/// only while it still points at the installed copy (see the
+/// installer's `[Code]` section), so uninstalling never takes a
+/// portable copy's registration with it. A no-op off Windows:
+/// Linux registers through the desktop entry and macOS through
+/// the bundle's `CFBundleURLTypes`.
 pub(crate) fn sync_protocol_handler() {
     #[cfg(windows)]
     {
@@ -264,12 +276,14 @@ pub(crate) fn forward_link(data_dir: &std::path::Path, raw: &str) -> bool {
     true
 }
 
-/// Reads and deletes every inbox file, oldest name first.
-/// Deleting after a successful read gives at-most-once delivery
-/// per file; a crash between read and apply loses that one
-/// link, which is acceptable because every payload is a
-/// navigation or a confirmation prompt, never an irreversible
-/// action.
+/// Reads and deletes inbox files, oldest name first, within
+/// the per-frame budget. Deleting after a successful read gives
+/// at-most-once delivery per file; a crash between read and
+/// apply loses that one link, which is acceptable because every
+/// payload is a navigation or a confirmation prompt, never an
+/// irreversible action. Files past the budget stay for the next
+/// frame; a file larger than the longest valid link is dropped
+/// unread, since it can never parse.
 fn drain_inbox(data_dir: &std::path::Path) -> Vec<String> {
     let dir = inbox_dir(data_dir);
     let Ok(read) = std::fs::read_dir(&dir) else {
@@ -282,8 +296,26 @@ fn drain_inbox(data_dir: &std::path::Path) -> Vec<String> {
         .collect();
     paths.sort();
     let mut links = Vec::new();
+    let mut bytes = 0usize;
     for path in paths {
+        if links.len() >= MAX_INBOX_FILES_PER_FRAME {
+            break;
+        }
+        // The size check rides on metadata, not a read: a file
+        // larger than any valid link can never parse, so it is
+        // dropped without being read, and a file that would
+        // spend the rest of the byte budget waits for the next
+        // frame instead of being read past the cap.
+        let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0) as usize;
+        if size > MAX_LINK_LEN {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        if bytes + size > MAX_INBOX_BYTES_PER_FRAME {
+            break;
+        }
         if let Ok(text) = std::fs::read_to_string(&path) {
+            bytes += text.len();
             links.push(text);
             let _ = std::fs::remove_file(&path);
         }
@@ -386,8 +418,8 @@ fn apply_join_group(app: &mut App, ctx: &egui::Context, raw: &str, code: &str) {
 }
 
 /// The per-frame link poll, called from the worker poll: the
-/// cold-start pending link first, then every inbox file the
-/// second processes left behind.
+/// cold-start pending link first, then the inbox files within
+/// the frame's budget that the second processes left behind.
 pub(crate) fn poll_link_inbox(app: &mut App, ctx: &egui::Context) {
     if let Some(raw) = app.services.pending_link.take() {
         apply_raw(app, ctx, &raw);
@@ -542,6 +574,38 @@ mod tests {
         );
     }
 
+    /// The installer removes a scheme key on uninstall only
+    /// while it still points at the installed copy: the portable
+    /// executable registers the same keys for its own path, and
+    /// an unconditional delete would take the portable copy's
+    /// registration with the installed one.
+    #[test]
+    fn installer_only_removes_scheme_keys_pointing_at_the_install() {
+        let iss = include_str!("../../../packaging/windows/whatsheaven.iss");
+        // The word survives in a comment explaining why the flag is
+        // gone; only a live flag on a registry line would delete.
+        assert!(
+            !iss.lines()
+                .any(|line| line.contains("uninsdeletekey")
+                    && !line.trim_start().starts_with(';')),
+            "no unconditional scheme-key delete survives in the installer"
+        );
+        assert!(
+            iss.contains("CurUninstallStepChanged"),
+            "uninstall cleans the scheme keys from the [Code] section"
+        );
+        assert!(
+            iss.contains("RegDeleteKeyIncluding"),
+            "the cleanup deletes the whole key tree when it owns it"
+        );
+        for scheme in SCHEMES {
+            assert!(
+                iss.contains(&format!("DeleteSchemeKeyIfInstalled('{scheme}')")),
+                "uninstall checks the {scheme} key before deleting it"
+            );
+        }
+    }
+
     /// The end-to-end inbox path against a temp data dir: a
     /// second process writes, the running app drains, and each
     /// link is delivered exactly once. An invalid link writes
@@ -559,6 +623,78 @@ mod tests {
         assert_eq!(drained.len(), 2, "exactly the two valid links arrive: {drained:?}");
         assert!(drained.iter().any(|l| l.contains("chat/6281234567890")));
         assert!(drained.iter().any(|l| l.contains("join/AbC123")));
+        assert!(drain_inbox(&dir).is_empty(), "delivery is at-most-once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The per-frame drain is budgeted: eight files at most, and
+    /// files past the budget wait for the next frame instead of
+    /// being read, sorted, and processed in one frame.
+    #[test]
+    fn drain_inbox_caps_files_per_frame() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatsheaven-inbox-budget-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let inbox = inbox_dir(&dir);
+        std::fs::create_dir_all(&inbox).expect("inbox dir");
+        for i in 0..12 {
+            std::fs::write(
+                inbox.join(format!("link-{i:02}.link")),
+                "whatsheaven://chat/6281234567890@s.whatsapp.net",
+            )
+            .expect("write a link file");
+        }
+        let first = drain_inbox(&dir);
+        assert_eq!(first.len(), 8, "one frame drains at most eight files: {}", first.len());
+        let second = drain_inbox(&dir);
+        assert_eq!(second.len(), 4, "the rest wait for the next frame");
+        assert!(drain_inbox(&dir).is_empty(), "delivery is at-most-once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The byte budget binds before the count cap: files of
+    /// 3 KiB each stop the drain after five (15 KiB of 16 KiB),
+    /// and the sixth waits for the next frame.
+    #[test]
+    fn drain_inbox_caps_bytes_per_frame() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatsheaven-inbox-bytes-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let inbox = inbox_dir(&dir);
+        std::fs::create_dir_all(&inbox).expect("inbox dir");
+        for i in 0..6 {
+            std::fs::write(inbox.join(format!("link-{i:02}.link")), "x".repeat(3000))
+                .expect("write a link file");
+        }
+        let first = drain_inbox(&dir);
+        assert_eq!(first.len(), 5, "the 16 KiB budget stops after five 3 KiB files");
+        let second = drain_inbox(&dir);
+        assert_eq!(second.len(), 1, "the rest waits for the next frame");
+        assert!(drain_inbox(&dir).is_empty(), "delivery is at-most-once");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file larger than any valid link is dropped without
+    /// being read: it can never parse, so reading it would only
+    /// spend the frame's byte budget on junk.
+    #[test]
+    fn drain_inbox_drops_oversize_files_unread() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatsheaven-inbox-oversize-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let inbox = inbox_dir(&dir);
+        std::fs::create_dir_all(&inbox).expect("inbox dir");
+        std::fs::write(inbox.join("link-00.link"), "x".repeat(MAX_LINK_LEN + 1))
+            .expect("write an oversize file");
+        std::fs::write(
+            inbox.join("link-01.link"),
+            "whatsheaven://chat/6281234567890@s.whatsapp.net",
+        )
+        .expect("write a link file");
+        let drained = drain_inbox(&dir);
+        assert_eq!(drained.len(), 1, "only the valid link is returned");
+        assert!(drained[0].contains("chat/6281234567890"));
+        assert!(!inbox.join("link-00.link").exists(), "the oversize file is dropped");
         assert!(drain_inbox(&dir).is_empty(), "delivery is at-most-once");
         let _ = std::fs::remove_dir_all(&dir);
     }

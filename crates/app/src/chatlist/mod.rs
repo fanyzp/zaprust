@@ -616,7 +616,7 @@ impl App {
                     crate::widgets::switch(ui, &mut v, t);
                     if v != self.chatlist.keep_archived {
                         self.chatlist.keep_archived = v;
-                        self.persist_settings();
+                        let _ = self.persist_settings();
                     }
                 });
             });

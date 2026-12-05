@@ -28,7 +28,7 @@ impl crate::state::App {
             if let Some(on) = server_read_receipts(map.get("readreceipts")) {
                 if on != self.settings.read_receipts {
                     self.settings.read_receipts = on;
-                    self.persist_settings();
+                    let _ = self.persist_settings();
                 }
             }
             // The status audience rides this map in its own two
@@ -347,7 +347,7 @@ impl crate::state::App {
     pub(crate) fn save_my_profile_in_place(&mut self) {
         match self.my_profile_mode() {
             crate::profile::MyProfileMode::Demo => {
-                self.persist_settings();
+                let _ = self.persist_settings();
             }
             crate::profile::MyProfileMode::Live => match self.panels.my_profile.pending_update() {
                 Ok(Some(update)) => {
@@ -435,7 +435,7 @@ impl crate::state::App {
             && !self.panels.my_profile.live_dirty()
             && self.session.live.as_ref().is_some_and(|s| !s.fake)
         {
-            self.persist_settings();
+            let _ = self.persist_settings();
         }
     }
 
@@ -466,7 +466,7 @@ impl crate::state::App {
     pub(super) fn apply_default_disappearing_timer(&mut self, duration_secs: u32) {
         if self.session.live_mode && duration_secs != self.settings.default_ephemeral_secs {
             self.settings.default_ephemeral_secs = duration_secs;
-            self.persist_settings();
+            let _ = self.persist_settings();
         }
     }
 
@@ -480,7 +480,7 @@ impl crate::state::App {
         self.settings.link_previews_synced = Some(enabled);
         if self.session.live_mode && enabled != self.settings.link_previews {
             self.settings.link_previews = enabled;
-            self.persist_settings();
+            let _ = self.persist_settings();
         }
     }
 
@@ -605,7 +605,7 @@ impl crate::state::App {
             }
         }
         self.settings.read_receipts = on;
-        self.persist_settings();
+        let _ = self.persist_settings();
     }
 
     /// Cycles one account-privacy row on the Privacy page to its

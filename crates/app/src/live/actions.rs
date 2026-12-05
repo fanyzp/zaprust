@@ -325,7 +325,7 @@ impl crate::state::App {
                 }
                 self.session.lock_code =
                     Some(core::lockcode::LockCode::new(&self.session.code_entry));
-                self.persist_settings();
+                let _ = self.persist_settings();
                 match prompt {
                     crate::state::CodePrompt::CreateThenFolder => {
                         self.session.folder_unlocked = true;

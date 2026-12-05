@@ -82,16 +82,51 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; The link schemes: whatsheaven is primary, whatshaven is the
 ; pre-rename legacy alias. The portable executable writes the
 ; identical keys itself at startup (see deep_link.rs); the
-; installer owns them here, and uninsdeletekey on each root key
-; removes the whole tree again on uninstall.
-Root: HKCU; Subkey: "Software\Classes\whatsheaven"; ValueType: string; ValueData: "URL:WhatsHeaven Protocol"; Flags: uninsdeletekey
+; installer owns them here. Uninstall removes a scheme key
+; only while it still points at this install (see the [Code]
+; section below): the portable copy registers the same keys
+; for its own path, and an unconditional uninsdeletekey would
+; delete the portable copy's registration along with the
+; installed one.
+Root: HKCU; Subkey: "Software\Classes\whatsheaven"; ValueType: string; ValueData: "URL:WhatsHeaven Protocol"
 Root: HKCU; Subkey: "Software\Classes\whatsheaven"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\whatsheaven\DefaultIcon"; ValueType: string; ValueData: """{app}\whatsheaven.exe,0"""
 Root: HKCU; Subkey: "Software\Classes\whatsheaven\shell\open\command"; ValueType: string; ValueData: """{app}\whatsheaven.exe"" ""%1"""
-Root: HKCU; Subkey: "Software\Classes\whatshaven"; ValueType: string; ValueData: "URL:WhatsHeaven Protocol"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\whatshaven"; ValueType: string; ValueData: "URL:WhatsHeaven Protocol"
 Root: HKCU; Subkey: "Software\Classes\whatshaven"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\whatshaven\DefaultIcon"; ValueType: string; ValueData: """{app}\whatsheaven.exe,0"""
 Root: HKCU; Subkey: "Software\Classes\whatshaven\shell\open\command"; ValueType: string; ValueData: """{app}\whatsheaven.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\whatsheaven.exe"; Description: "Launch WhatsHeaven"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// Uninstall removes a link-scheme key only while its open
+// command still points at this install: the portable
+// executable registers the same keys for its own path (see
+// deep_link.rs), so deleting the key unconditionally would
+// take the portable copy's registration with the installed
+// one. A key the portable copy owns is left alone, and the
+// portable copy re-registers it on its next startup.
+function SchemeCommandPointsAtInstall(const Scheme: String): Boolean;
+var
+  Command: String;
+begin
+  Result := RegQueryStringValue(HKCU, 'Software\Classes\' + Scheme + '\shell\open\command', '', Command)
+    and (Command = '"' + ExpandConstant('{app}\whatsheaven.exe') + '" "%1"');
+end;
+
+procedure DeleteSchemeKeyIfInstalled(const Scheme: String);
+begin
+  if SchemeCommandPointsAtInstall(Scheme) then
+    RegDeleteKeyIncluding(HKCU, 'Software\Classes\' + Scheme);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    DeleteSchemeKeyIfInstalled('whatsheaven');
+    DeleteSchemeKeyIfInstalled('whatshaven');
+  end;
+end;

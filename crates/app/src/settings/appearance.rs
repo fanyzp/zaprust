@@ -74,7 +74,7 @@ impl App {
                 // and persists like every other Appearance
                 // choice.
                 self.settings.zoom_percent = percents[i];
-                self.persist_settings();
+                let _ = self.persist_settings();
             }
             divider(ui, t);
             let settings = [
@@ -108,7 +108,7 @@ impl App {
             );
             if let Some(i) = clicked {
                 self.settings.motion = settings[i];
-                self.persist_settings();
+                let _ = self.persist_settings();
             }
             divider(ui, t);
             let mut doodle = self.settings.chat_doodle;
@@ -124,7 +124,7 @@ impl App {
             );
             if doodle != self.settings.chat_doodle {
                 self.settings.chat_doodle = doodle;
-                self.persist_settings();
+                let _ = self.persist_settings();
             }
         });
     }
@@ -148,7 +148,7 @@ impl App {
         if pick != self.shell.theme_choice {
             self.shell.theme_choice = pick;
             self.apply_theme_choice(ctx);
-            self.persist_settings();
+            let _ = self.persist_settings();
         }
     }
 

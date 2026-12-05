@@ -750,7 +750,7 @@ impl App {
                                                         self.conversation.composer.editing_id =
                                                             None;
                                                         self.conversation.composer.draft.clear();
-                                                        self.persist_settings();
+                                                        let _ = self.persist_settings();
                                                     }
                                                 },
                                             );
@@ -1455,7 +1455,7 @@ impl App {
                                 // The sent draft leaves the
                                 // persisted set with the send, or a
                                 // restart would resurrect it.
-                                self.persist_settings();
+                                let _ = self.persist_settings();
                             }
                         }
                     }
@@ -1472,7 +1472,7 @@ impl App {
                     // edits the staged caption instead, which is
                     // not a draft and changes nothing here.
                     if input_changed && self.conversation.composer.staged.is_empty() {
-                        self.persist_settings();
+                        let _ = self.persist_settings();
                     }
                     // A recording that ran into the cap auto-sends:
                     // the capture stopped growing, so the honest end
@@ -1687,7 +1687,7 @@ impl App {
                     let new_caret = before.chars().count() + text.chars().count();
                     self.conversation.composer.draft = format!("{before}{text}{after}");
                     ui.ctx().data_mut(|d| d.insert_temp(qr_pending_cursor_id(), new_caret));
-                    self.persist_settings();
+                    let _ = self.persist_settings();
                 }
             }
         }

@@ -1042,6 +1042,36 @@ mod tests {
         assert_eq!(msgs[0].id, "assigned-1");
     }
 
+    /// When the confirmed row already exists, the minted
+    /// row is dropped, but a star or pin the user set on
+    /// the pending send was written under the minted ID:
+    /// the flags must land on the confirmed row, or the
+    /// user's mark silently vanishes at confirmation
+    /// (CodeRabbit #127).
+    #[test]
+    fn rekey_message_carries_the_pending_rows_flags_to_the_confirmed_row() {
+        let store = Store::open_in_memory().unwrap();
+        let chat = &scripted_chats()[0];
+        store.upsert_chat(chat).unwrap();
+        let mut pending =
+            LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
+        pending.delivery = Some(backend::DeliveryState::Sending);
+        store.upsert_message(&pending, FLAG_STARRED | FLAG_PINNED_MESSAGE).unwrap();
+        let confirmed =
+            LiveMessage::text("assigned-1", chat.jid.clone(), None, "a comment", 100, true);
+        store.upsert_message(&confirmed, 0).unwrap();
+        assert!(store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
+        assert_eq!(
+            store.message_flags(&chat.jid, "assigned-1").unwrap(),
+            FLAG_STARRED | FLAG_PINNED_MESSAGE,
+            "the pending row's star and pin survive the drop"
+        );
+        let msgs: Vec<LiveMessage> =
+            store.messages(&chat.jid).unwrap().into_iter().map(|(m, _)| m).collect();
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].id, "assigned-1");
+    }
+
     #[test]
     fn delivery_state_round_trips_and_never_downgrades() {
         // Delivery is persisted synced state. A

@@ -756,6 +756,17 @@ impl App {
         action
     }
 
+    /// The cached poster texture for my newest status,
+    /// when one is already decoded: the card paints from
+    /// it without touching the entry's media bytes at all,
+    /// so a video post's whole file is never copied to
+    /// paint a poster that already exists.
+    fn my_status_cover_cached(&self) -> Option<egui::TextureHandle> {
+        let entry = self.panels.updates.mine.last()?;
+        let vid = crate::live::message_id(crate::live::STATUS_BROADCAST_JID, &entry.status.id);
+        self.media.textures.get(&vid).cloned()
+    }
+
     /// My own card in the portrait Status row: my newest
     /// status as the cover, my avatar near the top, and the
     /// My status label at the bottom. Returns whether the
@@ -766,16 +777,34 @@ impl App {
             Vec2::new(STATUS_CARD_W, STATUS_CARD_H),
             Sense::click(),
         );
-        let entry = self.panels.updates.mine.last().cloned();
-        let dark_cover = match &entry {
-            Some(entry) => self.status_card_cover(ui, entry, rect),
+        // The cached poster first: my newest status may
+        // carry a whole video file in `local_bytes`, and
+        // cloning the entry to paint the card copied that
+        // file on every frame even when the poster texture
+        // was already cached. On a hit the card paints from
+        // the texture alone; only a miss takes the cloned
+        // path, and the miss decodes (and caches) the
+        // thumbnail on the first frame, so the steady state
+        // copies nothing.
+        let dark_cover = match self.my_status_cover_cached() {
+            Some(tex) => {
+                paint_cover_image(ui, &tex, rect);
+                paint_card_scrim(&ui.painter(), rect);
+                true
+            }
             None => {
-                ui.painter().rect_filled(
-                    rect,
-                    CornerRadius::same(STATUS_CARD_RADIUS as u8),
-                    rgb(t.bg_panel_alt),
-                );
-                false
+                let entry = self.panels.updates.mine.last().cloned();
+                match &entry {
+                    Some(entry) => self.status_card_cover(ui, entry, rect),
+                    None => {
+                        ui.painter().rect_filled(
+                            rect,
+                            CornerRadius::same(STATUS_CARD_RADIUS as u8),
+                            rgb(t.bg_panel_alt),
+                        );
+                        false
+                    }
+                }
             }
         };
         let painter = ui.painter().with_clip_rect(rect);
@@ -3765,6 +3794,47 @@ mod tests {
         assert!(
             app.status_cover_texture(&ui, &entry).is_some(),
             "a photo post still covers from its own bytes"
+        );
+    }
+
+    /// The My Status card reads a cached poster without
+    /// the entry: once the thumbnail is decoded, the
+    /// card's cover lookup needs no media bytes, so the
+    /// video file behind the post is never copied to
+    /// paint it.
+    #[test]
+    fn my_status_card_reads_the_cached_poster_without_the_entry() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        let mut video = status("v1", "me", "", "", 1_700_000_000, true);
+        video.kind = backend::LiveMessageKind::Media {
+            media: backend::MediaKind::Video,
+            caption: String::new(),
+            seconds: 4,
+            size_bytes: 1_000_000,
+        };
+        video.video_thumbnail = Some(ONE_PIXEL_PNG.to_vec());
+        let entry = crate::state::StatusEntry {
+            status: video,
+            // A megabyte of video bytes: the copy the old
+            // card made on every frame.
+            local_bytes: Some(vec![0u8; 1_000_000]),
+        };
+        app.panels.updates.mine.push(entry.clone());
+        assert!(app.my_status_cover_cached().is_none(), "no poster cached yet");
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
+        let ui = egui::Ui::new(
+            ctx.clone(),
+            egui::Id::unique("my_status_cached_root"),
+            egui::UiBuilder::new().max_rect(screen),
+        );
+        assert!(
+            app.status_cover_texture(&ui, &entry).is_some(),
+            "the first frame decodes the thumbnail"
+        );
+        assert!(
+            app.my_status_cover_cached().is_some(),
+            "once cached, the card needs no entry bytes"
         );
     }
 }

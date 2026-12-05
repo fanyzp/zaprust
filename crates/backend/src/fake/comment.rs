@@ -55,7 +55,8 @@ pub(super) fn send_comment(ctx: &mut FakeCtx<'_>, cmd: CommentCommand) {
         let mut echo =
             LiveMessage::text(id.clone(), chat_jid.clone(), None, body.clone(), ts, true);
         echo.comment_parent_id = Some(parent_id.clone());
-        ctx.events.emit(BackendEvent::MessageSent { chat_jid: chat_jid.clone(), message_id: id.clone() });
+        ctx.events
+            .emit(BackendEvent::MessageSent { chat_jid: chat_jid.clone(), message_id: id.clone() });
         ctx.events.emit(BackendEvent::MessageUpsert(echo));
         ctx.events.emit(BackendEvent::Receipt {
             chat_jid,

@@ -671,7 +671,8 @@ impl App {
                                                     )
                                                     .clicked()
                                                     {
-                                                        self.conversation.composer.comment_to = None;
+                                                        self.conversation.composer.comment_to =
+                                                            None;
                                                     }
                                                 },
                                             );

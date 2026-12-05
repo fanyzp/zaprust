@@ -365,10 +365,9 @@ impl Store {
                 .clone()
                 .or_else(|| existing_event.as_ref().and_then(|data| data.event_creator.clone())),
             event_ballots,
-            comment_parent_id: msg
-                .comment_parent_id
-                .clone()
-                .or_else(|| stored_reactions.as_ref().and_then(|data| data.comment_parent_id.clone())),
+            comment_parent_id: msg.comment_parent_id.clone().or_else(|| {
+                stored_reactions.as_ref().and_then(|data| data.comment_parent_id.clone())
+            }),
         };
         let data_json = serde_json::to_string(&data).map_err(|e| {
             StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))

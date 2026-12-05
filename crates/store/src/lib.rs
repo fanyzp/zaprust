@@ -994,11 +994,9 @@ mod tests {
         assert!(store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
         // The migrated row answers to the assigned ID: the
         // confirmation's delivery write now lands on it.
-        assert!(
-            store
-                .set_message_delivery(&chat.jid, "assigned-1", backend::DeliveryState::Sent)
-                .unwrap()
-        );
+        assert!(store
+            .set_message_delivery(&chat.jid, "assigned-1", backend::DeliveryState::Sent)
+            .unwrap());
         let msgs: Vec<LiveMessage> =
             store.messages(&chat.jid).unwrap().into_iter().map(|(m, _)| m).collect();
         assert_eq!(msgs.len(), 1);
@@ -1018,7 +1016,8 @@ mod tests {
             LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
         pending.delivery = Some(backend::DeliveryState::Sending);
         store.upsert_message(&pending, 0).unwrap();
-        let confirmed = LiveMessage::text("assigned-1", chat.jid.clone(), None, "a comment", 100, true);
+        let confirmed =
+            LiveMessage::text("assigned-1", chat.jid.clone(), None, "a comment", 100, true);
         store.upsert_message(&confirmed, 0).unwrap();
         assert!(store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
         let msgs: Vec<LiveMessage> =

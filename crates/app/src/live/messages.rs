@@ -2651,7 +2651,14 @@ mod reaction_tests {
 
         assert!(app.resend_failed_message(echo_app_id));
         match cmd_rx.try_recv() {
-            Ok(BackendCommand::SendComment { chat_jid, send_id, parent_id, parent_sender_jid, parent_from_me, body }) => {
+            Ok(BackendCommand::SendComment {
+                chat_jid,
+                send_id,
+                parent_id,
+                parent_sender_jid,
+                parent_from_me,
+                body,
+            }) => {
                 assert_eq!(chat_jid, GROUP_JID);
                 assert_eq!(send_id.as_deref(), Some("minted-c1"));
                 assert_eq!(parent_id, "post-1");

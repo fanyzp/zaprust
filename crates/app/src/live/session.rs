@@ -1994,8 +1994,7 @@ impl crate::state::App {
         // resend instead of degrading it.
         let comment_resend = match msg.comment_parent {
             Some(parent_app) => {
-                let Some(parent_proto) = self.session.protocol_ids.get(&parent_app).cloned()
-                else {
+                let Some(parent_proto) = self.session.protocol_ids.get(&parent_app).cloned() else {
                     return false;
                 };
                 let parent_sender = self.session.sender_jids.get(&parent_app).cloned();

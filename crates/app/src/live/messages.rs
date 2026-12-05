@@ -2661,11 +2661,7 @@ mod reaction_tests {
         let mut comment_echo = Message::mine(comment_app_id, "a comment", "\u{2026}");
         comment_echo.delivery = Some(Delivery::Sending);
         comment_echo.comment_parent = Some(42);
-        app.session
-            .live
-            .as_mut()
-            .unwrap()
-            .push_message(chat_id, 1_700_000_001, comment_echo, None);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_001, comment_echo, None);
         app.session.protocol_ids.insert(comment_app_id, "minted-c1".to_owned());
 
         // An ack correlated to an echo this chat does not hold

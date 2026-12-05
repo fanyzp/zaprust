@@ -1012,8 +1012,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let chat = &scripted_chats()[0];
         store.upsert_chat(chat).unwrap();
-        let pending =
-            LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
+        let pending = LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
         store.upsert_message(&pending, 0).unwrap();
         let before = store.revision();
         assert!(store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());

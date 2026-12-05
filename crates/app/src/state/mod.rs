@@ -4727,8 +4727,7 @@ mod tests {
         app.conversation.composer.staged_chat = Some(2);
         app.conversation.composer.comment_to =
             Some((2001, "Alex".to_owned(), "the post".to_owned()));
-        let stored_before =
-            app.chatlist.chats.iter().find(|c| c.id == 2).unwrap().messages.len();
+        let stored_before = app.chatlist.chats.iter().find(|c| c.id == 2).unwrap().messages.len();
         let mut engaged = false;
         app.send_staged(&mut engaged);
         assert!(!engaged, "a refused send is not an engagement");

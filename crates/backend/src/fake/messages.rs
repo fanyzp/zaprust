@@ -2696,8 +2696,11 @@ pub(super) fn try_handle_messages(
                 echo.expires_at = ts + i64::from(ephemeral_secs);
             }
             ctx.message_state.insert((chat_jid.clone(), id.clone()), echo.clone());
-            ctx.events
-                .emit(BackendEvent::MessageSent { chat_jid: chat_jid.clone(), message_id: id, echo_id: None });
+            ctx.events.emit(BackendEvent::MessageSent {
+                chat_jid: chat_jid.clone(),
+                message_id: id,
+                echo_id: None,
+            });
             ctx.events.emit(BackendEvent::MessageUpsert(echo));
         }
         BackendCommand::ReportSpam { chat_jid, message_id, .. } => {

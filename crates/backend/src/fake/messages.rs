@@ -2588,7 +2588,11 @@ pub(super) fn try_handle_messages(
                 });
             } else {
                 ctx.message_state.remove(&(chat_jid.clone(), message_id.clone()));
-                ctx.events.emit(BackendEvent::MessageDeletedForMe { chat_jid, message_id });
+                ctx.events.emit(BackendEvent::MessageDeletedForMe {
+                    chat_jid,
+                    message_id,
+                    from_snapshot_replay: false,
+                });
             }
         }
         BackendCommand::KeepMessage { chat_jid, message_id, keep, .. } => {

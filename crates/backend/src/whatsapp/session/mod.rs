@@ -32,7 +32,8 @@ use crate::{BackendCommand, BackendConfig, BackendEvent, EventSink};
 use super::calls::{handle_call_event, CallActive, CallIncoming, CallJoining};
 
 use super::translate::{
-    privacy_map, translate_event, translate_message, translate_special, translate_status,
+    event_from_full_sync, privacy_map, translate_event, translate_message, translate_special,
+    translate_status,
 };
 
 use super::util::{
@@ -171,12 +172,16 @@ pub(super) struct SessionCtx<'a> {
     /// Whether outgoing texts get a generated link preview.
     pub(super) link_previews_enabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// A user-triggered app-state resync is running: claimed
-    /// by the dispatch arm, released when the run ends. The
-    /// event translator reads it to tag chat clear/delete
-    /// events the snapshot replay re-emits, so the app can
-    /// suppress their local archive deletion (a repair must
-    /// never wipe the archive).
+    /// by the dispatch arm, released when the run ends. It is
+    /// only the overlap guard: replay provenance comes from
+    /// each event's own `from_full_sync` (see
+    /// `translate::event_from_full_sync`), never from this flag.
     pub(super) app_state_resyncing: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// How many library events the session's event callback
+    /// has finished translating: the resync run's delivery
+    /// barrier reads it to tell a drained mailbox from one
+    /// still holding replay events.
+    pub(super) events_translated: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// Privacy exception lists this session has set, per category.
     pub(super) privacy_exception_state:
         &'a mut std::collections::HashMap<String, (String, Vec<String>)>,
@@ -394,10 +399,12 @@ pub(super) async fn run_async(
     // while the dispatch loop writes it.
     let link_previews_enabled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     // The resync overlap guard (see SessionCtx): the dispatch
-    // arm claims it, the spawned run releases it, and the
-    // event translator reads it to tag replayed deletions.
+    // arm claims it, the spawned run releases it.
     let app_state_resyncing = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let app_state_resyncing_events = app_state_resyncing.clone();
+    // The callback-return count the resync run's delivery
+    // barrier reads (see SessionCtx).
+    let events_translated = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let events_translated_events = events_translated.clone();
     let link_previews_events = link_previews_enabled.clone();
 
     let bot = match Bot::builder()
@@ -860,7 +867,7 @@ pub(super) async fn run_async(
             let favorites = favorites_events.clone();
             let restriction_checks = restriction_checks_events.clone();
             let link_previews_enabled = link_previews_events.clone();
-            let app_state_resyncing = app_state_resyncing_events.clone();
+            let events_translated = events_translated_events.clone();
             #[cfg(feature = "calls")]
             let incoming_slot = call_incoming_events.clone();
             async move {
@@ -913,7 +920,7 @@ pub(super) async fn run_async(
                         &sink,
                         &own_jids,
                         &mut book,
-                        app_state_resyncing.load(std::sync::atomic::Ordering::SeqCst),
+                        event_from_full_sync(&event),
                     )
                 };
                 // A restriction-shaped nack is the one send
@@ -959,6 +966,10 @@ pub(super) async fn run_async(
                         identities.clone(),
                     );
                 }
+                // The replay-delivery barrier's clock: the
+                // resync run counts callback returns, so a
+                // still count means the mailbox has drained.
+                events_translated.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }
         })
         .build()
@@ -1180,6 +1191,7 @@ pub(super) async fn run_async(
             config,
             link_previews_enabled: link_previews_enabled.clone(),
             app_state_resyncing: app_state_resyncing.clone(),
+            events_translated: events_translated.clone(),
             privacy_exception_state: &mut privacy_exception_state,
             watched_channels: &mut watched_channels,
             pending_history: pending_history_commands.clone(),

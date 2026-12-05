@@ -908,6 +908,12 @@ pub enum BackendEvent {
         chat_jid: String,
         /// Protocol ID of the message.
         message_id: String,
+        /// Whether this deletion was replayed by a snapshot
+        /// app-state resync (see [`BackendCommand::ResyncAppState`]):
+        /// the app suppresses the local archive deletion for
+        /// replayed events; a deletion arriving outside a replay
+        /// (`false`) applies in full.
+        from_snapshot_replay: bool,
     },
     /// A [`BackendCommand::ChatAction`] never reached the server. The app rolls the chat's archive/pin/mute state
     /// back to the snapshot it took when the action was sent and shows `message` as the notice. The chat-action

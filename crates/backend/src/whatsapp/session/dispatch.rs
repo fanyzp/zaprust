@@ -46,6 +46,7 @@ pub(super) async fn try_handle_core(
                 &ctx.client,
                 &ctx.events,
                 &ctx.app_state_resyncing,
+                &ctx.events_translated,
             );
         }
         BackendCommand::SendText { .. }

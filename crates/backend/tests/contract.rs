@@ -1696,7 +1696,7 @@ fn delete_for_me_command_removes_the_message_and_logs() {
     assert!(
         events.iter().any(|e| matches!(
             e,
-            BackendEvent::MessageDeletedForMe { chat_jid, message_id }
+            BackendEvent::MessageDeletedForMe { chat_jid, message_id, .. }
                 if chat_jid == "10000000001@s.whatsapp.net" && message_id == "fake-1"
         )),
         "the delete-for-me command reports the removal"

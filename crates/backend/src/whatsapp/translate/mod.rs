@@ -67,6 +67,22 @@ pub(super) fn pairing_error_message(
     }
 }
 
+/// Replay provenance for one library event, read from the
+/// event itself: a record a full sync replayed carries
+/// `from_full_sync`, a live mutation does not. The session
+/// passes this value to [`translate_event`] instead of the
+/// resync flag, so a replayed record stays tagged after
+/// the flag clears and a live record keeps normal handling
+/// while a resync runs.
+pub(super) fn event_from_full_sync(event: &Event) -> bool {
+    match event {
+        Event::DeleteChatUpdate(update) => update.from_full_sync,
+        Event::ClearChatUpdate(update) => update.from_full_sync,
+        Event::DeleteMessageForMeUpdate(update) => update.from_full_sync,
+        _ => false,
+    }
+}
+
 pub(super) fn translate_event(
     event: &Event,
     sink: &EventSink,
@@ -268,6 +284,7 @@ pub(super) fn translate_event(
             sink.emit(BackendEvent::MessageDeletedForMe {
                 chat_jid: update.chat_jid.to_string(),
                 message_id: update.message_id.clone(),
+                from_snapshot_replay,
             });
         }
         Event::ChatPresence(update) => {

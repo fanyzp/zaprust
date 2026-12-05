@@ -4762,6 +4762,43 @@ mod tests {
         assert_eq!(app.conversation.sent_counter, sent_before);
     }
 
+    /// While a comment target is armed, a voice recording
+    /// neither starts nor finishes into a send: a voice
+    /// note has no comment form, so either would publish
+    /// it as a standalone post instead of a comment
+    /// (CodeRabbit #127). The take stays in place at the
+    /// finish-time guard, and finishing sends normally
+    /// once the target is removed.
+    #[test]
+    fn recording_is_refused_while_a_comment_target_is_armed() {
+        let mut app = demo_app();
+        app.select_chat_now(1);
+        app.conversation.composer.comment_to =
+            Some((2001, "Alex".to_owned(), "the post".to_owned()));
+        app.start_recording();
+        assert!(app.media.recorder.is_none(), "no recording starts in comment mode");
+        assert!(app.shell.notice.is_some(), "the refusal is surfaced, not silent");
+
+        app.media.recorder = Some(crate::recorder::Recorder::for_test(&vec![0; 48_000]));
+        let before = app.conversation.conversation.len();
+        let sent_before = app.conversation.sent_counter;
+        let mut engaged = false;
+        app.finish_recording(&mut engaged);
+        assert!(!engaged, "a refused finish is not an engagement");
+        assert!(app.media.recorder.is_some(), "the take stays in place at the guard");
+        assert_eq!(app.conversation.conversation.len(), before, "no voice post went out");
+        assert_eq!(app.conversation.sent_counter, sent_before);
+
+        app.conversation.composer.comment_to = None;
+        app.finish_recording(&mut engaged);
+        assert!(engaged);
+        assert_eq!(
+            app.conversation.conversation.len(),
+            before + 1,
+            "the take sends once the target is removed"
+        );
+    }
+
     #[test]
     fn a_recording_finished_in_its_own_chat_still_sends() {
         let mut app = demo_app();

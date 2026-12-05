@@ -714,6 +714,19 @@ impl App {
         if self.media.recorder.is_some() {
             return;
         }
+        // A comment target is armed: a voice note has no
+        // comment form (the comment send carries text only),
+        // so recording one now could only send it as a
+        // standalone post in the announcement group, not as
+        // a comment on the post the banner names. Refuse up
+        // front, the same refusal send_staged makes.
+        if self.conversation.composer.comment_to.is_some() {
+            self.shell.notice = Some(Notice::info(
+                "Voice notes cannot be sent while a comment target is set. Remove the comment target first."
+                    .to_owned(),
+            ));
+            return;
+        }
         match crate::recorder::Recorder::start() {
             Ok(rec) => {
                 self.media.recorder = Some(rec);
@@ -737,6 +750,19 @@ impl App {
     /// note (live: Ogg/Opus through the backend; demo: the local
     /// voice bubble with the recorded waveform).
     pub(crate) fn finish_recording(&mut self, engaged: &mut bool) {
+        // The finish-time half of the start_recording guard:
+        // a comment target armed after the recording started
+        // (or state restored with both) must not let the take
+        // go out as an ordinary voice post. The recorder is
+        // left in place, before it is taken, so the user can
+        // remove the target and finish, or cancel.
+        if self.conversation.composer.comment_to.is_some() {
+            self.shell.notice = Some(Notice::info(
+                "Voice notes cannot be sent while a comment target is set. Remove the comment target first."
+                    .to_owned(),
+            ));
+            return;
+        }
         let Some(rec) = self.media.recorder.take() else { return };
         // The recording chat state ends with the capture,
         // before the note itself goes out, exactly as a

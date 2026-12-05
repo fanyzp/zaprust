@@ -1035,24 +1035,25 @@ impl App {
                 // same strip the desktop panel uses.
                 calls_filter_chips(ui, t, &mut self.calls.missed_only);
                 ui.add_space(SP_3_5);
+                // The Favorites section above Recent, the
+                // same shared section the wide panel draws:
+                // the portrait reference carries the
+                // favorites at the top of the page, and the
+                // section is built from the roster, never
+                // from the log, so it rides above Recent's
+                // empty states instead of inside them: an
+                // empty log, or a search that matches no log
+                // row, hides Recent, never the favorites.
+                if !favorites.is_empty() {
+                    let section = draw_favorites_section(ui, t, &favorites, &photos);
+                    fav_actions.absorb(section);
+                    ui.add_space(SP_3_5);
+                }
                 if source_empty {
                     crate::empty_states::calls_empty_state(ui, t);
                 } else if rows.is_empty() {
                     crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.no_match"));
                 } else {
-                    // The Favorites section above Recent, the
-                    // same shared section the wide panel draws:
-                    // the portrait reference carries the
-                    // favorites at the top of the page, and
-                    // before this pass the portrait panel
-                    // omitted them entirely, so a favorite was
-                    // reachable in portrait only by leaving the
-                    // layout.
-                    if !favorites.is_empty() {
-                        let section = draw_favorites_section(ui, t, &favorites, &photos);
-                        fav_actions.absorb(section);
-                        ui.add_space(SP_3_5);
-                    }
                     // The section header, bold like the
                     // reference's "Terbaru".
                     ui.label(

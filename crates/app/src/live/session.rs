@@ -1655,13 +1655,26 @@ impl crate::state::App {
     /// time, so it matches directly (and a Failed echo
     /// re-confirmed by a successful resend binds the same way).
     /// The oldest-pending bind remains only as a safety net
-    /// for an echo whose confirmation names an ID the echo
-    /// does not carry. From here the backend's own upsert
-    /// replaces the echo by ID and receipts find it directly.
-    pub(crate) fn apply_message_sent(&mut self, chat_jid: &str, proto_id: &str) {
+    /// for an uncorrelated confirmation whose ID the echo
+    /// does not carry. A correlated confirmation (`echo_id`,
+    /// carried by sends whose protocol ID the library assigned,
+    /// such as comments) binds to that echo alone: when no echo
+    /// answers to the correlated ID, nothing binds, because the
+    /// oldest pending echo of the chat belongs to a different
+    /// send and settling it would confirm a message the server
+    /// may never have accepted. From here the backend's own
+    /// upsert replaces the echo by ID and receipts find it
+    /// directly.
+    pub(crate) fn apply_message_sent(
+        &mut self,
+        chat_jid: &str,
+        proto_id: &str,
+        echo_id: Option<&str>,
+    ) {
         let chat_id = jid_id(chat_jid);
         let mid = message_id(chat_jid, proto_id);
         self.session.protocol_ids.insert(mid, proto_id.to_owned());
+        let echo_mid = echo_id.map(|id| message_id(chat_jid, id));
         let mut bound = false;
         let mut bound_old_proto: Option<String> = None;
         if let Some(session) = &mut self.session.live {
@@ -1676,6 +1689,19 @@ impl crate::state::App {
                         && matches!(row.1.delivery, Some(Delivery::Sending | Delivery::Failed))
                 });
                 let pos = exact.or_else(|| {
+                    if let Some(echo_mid) = &echo_mid {
+                        // A correlated confirmation settles only
+                        // its own echo (filed under the correlated
+                        // ID), never another send's pending echo.
+                        return entry.iter().position(|row| {
+                            &row.1.id == echo_mid
+                                && row.1.is_mine()
+                                && matches!(
+                                    row.1.delivery,
+                                    Some(Delivery::Sending | Delivery::Failed)
+                                )
+                        });
+                    }
                     entry
                         .iter()
                         .enumerate()

@@ -6489,6 +6489,7 @@ pub(super) fn message_sent_bind_keeps_complete_index_truthful() {
     tx.send(BackendEvent::MessageSent {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "proto-1".to_owned(),
+        echo_id: None,
     })
     .unwrap();
     drain_all(&mut app, &ctx);

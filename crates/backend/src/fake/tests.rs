@@ -575,7 +575,7 @@ fn send_text_echoes_and_replies_in_the_dm() {
     // The send is acknowledged with its protocol ID before the
     // echo upsert lands, mirroring the live backend.
     let sent_id = match next(&ch) {
-        BackendEvent::MessageSent { chat_jid, message_id } => {
+        BackendEvent::MessageSent { chat_jid, message_id, .. } => {
             assert_eq!(chat_jid, FAKE_DM_JID);
             message_id
         }

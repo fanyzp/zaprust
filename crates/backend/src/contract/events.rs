@@ -177,6 +177,18 @@ pub enum BackendEvent {
         chat_jid: String,
         /// Protocol ID assigned to the sent message.
         message_id: String,
+        /// The caller-minted echo ID this confirmation belongs
+        /// to, when the send's protocol ID was assigned by the
+        /// library instead of carried from the command (a channel
+        /// comment: the comments facade mints its own ID and
+        /// accepts no caller-chosen one). The app binds a
+        /// correlated confirmation to that exact echo only, never
+        /// to the oldest pending echo of the chat: two sends in
+        /// flight in one chat must not settle each other's
+        /// echoes. `None` for every send whose `message_id` is
+        /// the ID its command carried, where the echo already
+        /// answers to that name directly.
+        echo_id: Option<String>,
     },
     /// A message this client tried to send to a chat never reached the server: a text, media, location, contact, interactive, or interactive-response send failed. The event names the send's protocol ID (`message_id`: the
     /// caller-minted [`BackendCommand`] `send_id` when one was supplied, otherwise the ID the backend minted at dispatch), so the app binds the failure to that exact echo rather than guessing by order. The failure means

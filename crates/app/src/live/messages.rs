@@ -2555,7 +2555,7 @@ mod reaction_tests {
         echo.kind = core::model::MessageKind::Sticker;
         echo.delivery = Some(Delivery::Sending);
         app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
-        app.apply_message_sent(DM_JID, "stk-1");
+        app.apply_message_sent(DM_JID, "stk-1", None);
         let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert_eq!(mirror.len(), 1);
         let row = &mirror[0].1;
@@ -2596,7 +2596,7 @@ mod reaction_tests {
             .upsert_message(&archived, 0)
             .unwrap();
 
-        app.apply_message_sent(GROUP_JID, "assigned-c1");
+        app.apply_message_sent(GROUP_JID, "assigned-c1", Some("minted-c1"));
 
         let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert_eq!(mirror.len(), 1);
@@ -2608,6 +2608,51 @@ mod reaction_tests {
         assert_eq!(rows[0].0.id, "assigned-c1");
         assert_eq!(rows[0].0.delivery, Some(backend::DeliveryState::Sent));
         assert_eq!(rows[0].0.comment_parent_id.as_deref(), Some("post-1"));
+    }
+
+    /// A correlated comment confirmation binds only its own
+    /// echo: an older plain-text echo still Sending in the same
+    /// chat must not be settled by the comment's ack, and a
+    /// confirmation whose correlated echo is unknown binds
+    /// nothing at all (CodeRabbit #127: a success acknowledgment
+    /// can bind to the wrong comment echo).
+    #[test]
+    fn correlated_comment_ack_binds_only_its_own_echo() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let chat_id = jid_id(GROUP_JID);
+        app.chatlist.selected_chat = chat_id;
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
+        let text_app_id = message_id(GROUP_JID, "minted-t1");
+        let mut text_echo = Message::mine(text_app_id, "a plain text", "\u{2026}");
+        text_echo.delivery = Some(Delivery::Sending);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, text_echo, None);
+        app.session.protocol_ids.insert(text_app_id, "minted-t1".to_owned());
+        let comment_app_id = message_id(GROUP_JID, "minted-c1");
+        let mut comment_echo = Message::mine(comment_app_id, "a comment", "\u{2026}");
+        comment_echo.delivery = Some(Delivery::Sending);
+        comment_echo.comment_parent = Some(42);
+        app.session
+            .live
+            .as_mut()
+            .unwrap()
+            .push_message(chat_id, 1_700_000_001, comment_echo, None);
+        app.session.protocol_ids.insert(comment_app_id, "minted-c1".to_owned());
+
+        // An ack correlated to an echo this chat does not hold
+        // settles nothing.
+        app.apply_message_sent(GROUP_JID, "assigned-unknown", Some("minted-zz"));
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        assert!(mirror.iter().all(|row| row.1.delivery == Some(Delivery::Sending)));
+
+        // The comment's ack renames and settles the comment echo
+        // alone; the older text echo stays Sending.
+        app.apply_message_sent(GROUP_JID, "assigned-c1", Some("minted-c1"));
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        let text_row = mirror.iter().find(|row| row.1.id == text_app_id).unwrap();
+        assert_eq!(text_row.1.delivery, Some(Delivery::Sending), "the text echo was stolen");
+        let comment_row =
+            mirror.iter().find(|row| row.1.id == message_id(GROUP_JID, "assigned-c1")).unwrap();
+        assert_eq!(comment_row.1.delivery, Some(Delivery::Sent));
     }
 
     /// A failed comment resends through the comment send path
@@ -2683,7 +2728,7 @@ mod reaction_tests {
         assert_eq!(mirror.len(), 1);
         assert_eq!(mirror[0].1.id, message_id(DM_JID, "proto-media-1"));
         // The confirmation advances the archived row to Sent.
-        app.apply_message_sent(DM_JID, "proto-media-1");
+        app.apply_message_sent(DM_JID, "proto-media-1", None);
         let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert_eq!(mirror[0].1.delivery, Some(Delivery::Sent));
         let rows =
@@ -3203,7 +3248,7 @@ mod reaction_tests {
             app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
         assert_eq!(rows.len(), 2, "both sends are archived from their echoes");
         // The contact's confirmation binds the card alone.
-        app.apply_message_sent(DM_JID, &contact_id);
+        app.apply_message_sent(DM_JID, &contact_id, None);
         let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         let media =
             mirror.iter().find(|row| row.1.id == message_id(DM_JID, "proto-media-1")).unwrap();

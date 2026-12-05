@@ -69,8 +69,10 @@ pub(super) async fn execute_send_comment(
     // the comment send itself mints its own protocol ID,
     // so on failure the echo can only be found by the ID
     // it was filed under. On success the event carries
-    // the library-assigned ID, which the app binds to the
-    // earliest still-Sending echo of the chat.
+    // the library-assigned ID plus the echo ID as its
+    // correlation, so the app binds the confirmation to
+    // this send's echo alone, never to whichever pending
+    // echo of the chat happens to be oldest.
     let send_id = send_id.unwrap_or_else(crate::mint_message_id);
     let fail = |failure: crate::SendFailure| {
         events.emit(BackendEvent::MessageSendFailed {
@@ -97,6 +99,7 @@ pub(super) async fn execute_send_comment(
                         Ok(sent) => events.emit(BackendEvent::MessageSent {
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
+                            echo_id: Some(send_id.clone()),
                         }),
                         Err(e) => fail(send_failure(&e, true)),
                     },

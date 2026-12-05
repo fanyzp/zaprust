@@ -250,6 +250,7 @@ pub(super) async fn execute_chat_send(
                         Ok(sent) => events.emit(BackendEvent::MessageSent {
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
+                            echo_id: None,
                         }),
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
@@ -318,6 +319,7 @@ pub(super) async fn execute_chat_send(
                                 events.emit(BackendEvent::MessageSent {
                                     chat_jid: chat_jid.clone(),
                                     message_id: sent.message_id.to_string(),
+                                    echo_id: None,
                                 });
                             }
                             Ok(Err(failure)) => {
@@ -381,6 +383,7 @@ pub(super) async fn execute_chat_send(
                         Ok(sent) => events.emit(BackendEvent::MessageSent {
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
+                            echo_id: None,
                         }),
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
@@ -414,6 +417,7 @@ pub(super) async fn execute_chat_send(
                         Ok(sent) => events.emit(BackendEvent::MessageSent {
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
+                            echo_id: None,
                         }),
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
@@ -466,6 +470,7 @@ pub(super) async fn execute_chat_send(
                         Ok(sent) => events.emit(BackendEvent::MessageSent {
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
+                            echo_id: None,
                         }),
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),

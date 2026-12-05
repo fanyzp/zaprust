@@ -23,8 +23,8 @@ pub(super) fn try_apply(
             // sender's client attached one to the message.
             app.apply_message_upsert(&msg);
         }
-        BackendEvent::MessageSent { chat_jid, message_id } => {
-            app.apply_message_sent(&chat_jid, &message_id);
+        BackendEvent::MessageSent { chat_jid, message_id, echo_id } => {
+            app.apply_message_sent(&chat_jid, &message_id, echo_id.as_deref());
         }
         BackendEvent::MessageSendFailed { chat_jid, message_id, failure } => {
             // The failure binds to the named chat's echo for the named protocol ID alone (see

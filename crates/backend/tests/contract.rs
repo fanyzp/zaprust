@@ -2392,16 +2392,23 @@ fn send_comment_echoes_threaded_under_its_parent_post() {
             body: "First comment".to_owned(),
         })
         .unwrap();
-    match next(&ch, "MessageSent") {
-        BackendEvent::MessageSent { chat_jid, message_id } => {
+    // The confirmation names a fresh protocol ID the backend
+    // assigned, correlated to the caller-minted echo ID: like
+    // the real facade, the fake does not send under the echo's
+    // own name.
+    let sent_id = match next(&ch, "MessageSent") {
+        BackendEvent::MessageSent { chat_jid, message_id, echo_id } => {
             assert_eq!(chat_jid, FAKE_GROUP_JID);
-            assert_eq!(message_id, "echo-comment-1");
+            assert_eq!(echo_id.as_deref(), Some("echo-comment-1"));
+            assert_ne!(message_id, "echo-comment-1");
+            message_id
         }
         other => panic!("expected MessageSent, got {other:?}"),
-    }
+    };
     match next(&ch, "comment echo upsert") {
         BackendEvent::MessageUpsert(m) => {
             assert!(m.from_me);
+            assert_eq!(m.id, sent_id, "the upsert rides under the assigned ID");
             assert_eq!(m.body, "First comment");
             assert_eq!(m.comment_parent_id.as_deref(), Some("post-1"));
         }

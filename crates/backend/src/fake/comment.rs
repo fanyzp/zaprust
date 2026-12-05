@@ -16,7 +16,11 @@ pub(super) struct CommentCommand {
 /// Answers one `SendComment` command exactly as the real
 /// backend's contract reads: log it, refuse an empty body or a
 /// non-group chat by name, honor an injected failure, else
-/// echo the comment threaded under its parent post.
+/// echo the comment threaded under its parent post. A success
+/// is confirmed under a fresh protocol ID the fake mints
+/// itself, never the caller-minted echo ID: the real facade
+/// assigns the ID, so fake-backed checks must exercise the
+/// echo-ID change and the archive rekey it drives.
 pub(super) fn send_comment(ctx: &mut FakeCtx<'_>, cmd: CommentCommand) {
     let CommentCommand { chat_jid, send_id, parent_id, body } = cmd;
     if let Some(log) = &ctx.command_log {
@@ -50,13 +54,19 @@ pub(super) fn send_comment(ctx: &mut FakeCtx<'_>, cmd: CommentCommand) {
         });
     } else {
         ctx.sent_counter += 1;
-        let id = echo_id;
+        let mut id = format!("fake-sent-{}", ctx.sent_counter);
+        if id == echo_id {
+            id = format!("{id}-lib");
+        }
         let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
         let mut echo =
             LiveMessage::text(id.clone(), chat_jid.clone(), None, body.clone(), ts, true);
         echo.comment_parent_id = Some(parent_id.clone());
-        ctx.events
-            .emit(BackendEvent::MessageSent { chat_jid: chat_jid.clone(), message_id: id.clone() });
+        ctx.events.emit(BackendEvent::MessageSent {
+            chat_jid: chat_jid.clone(),
+            message_id: id.clone(),
+            echo_id: Some(echo_id),
+        });
         ctx.events.emit(BackendEvent::MessageUpsert(echo));
         ctx.events.emit(BackendEvent::Receipt {
             chat_jid,

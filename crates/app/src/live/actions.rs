@@ -2174,8 +2174,55 @@ mod new_chat_tests {
             username: String::new(),
             chat_id,
             jid: String::new(),
-        about: String::new(),
+            about: String::new(),
         }
+    }
+
+    /// The picker About flow end to end on the harness:
+    /// ensure_picker_abouts dispatches one bulk fetch for
+    /// the roster addresses not yet asked about, a second
+    /// call asks nothing while the first is in flight, and
+    /// the ContactsAbout answer lands in the session cache
+    /// the picker rows read.
+    #[test]
+    fn picker_abouts_fetch_once_and_fill_the_rows() {
+        let (mut app, evt_tx, ctx, cmd_rx) = super::channel_tests::live_app();
+        let jid = "15550101@s.whatsapp.net";
+        let chat_id = crate::live::jid_id(jid);
+        let mut chat = core::model::demo_chats()
+            .into_iter()
+            .find(|c| c.kind == core::model::ChatKind::Dm)
+            .expect("the demo seed carries a DM");
+        chat.id = chat_id;
+        chat.title = "Picker Person".to_owned();
+        app.chatlist.chats = vec![chat];
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
+        app.ensure_picker_abouts();
+        let mut commands = Vec::new();
+        while let Ok(cmd) = cmd_rx.try_recv() {
+            commands.push(cmd);
+        }
+        assert!(
+            commands.iter().any(|cmd| matches!(
+                cmd,
+                BackendCommand::FetchContactsAbout { jids } if jids == &vec![jid.to_owned()]
+            )),
+            "one bulk fetch for the roster: {commands:?}"
+        );
+        app.ensure_picker_abouts();
+        assert!(cmd_rx.try_recv().is_err(), "the in-flight ask is not repeated");
+        evt_tx
+            .send(BackendEvent::ContactsAbout {
+                abouts: vec![(jid.to_owned(), "At the gym".to_owned())],
+            })
+            .unwrap();
+        app.poll_backend(&ctx);
+        let contacts = app.new_chat_contacts();
+        let person = contacts
+            .iter()
+            .find(|c| c.name == "Picker Person")
+            .expect("the seeded DM is a picker contact");
+        assert_eq!(person.about, "At the gym");
     }
 
     /// The picker search matches names case-insensitively

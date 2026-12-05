@@ -81,7 +81,16 @@ impl crate::state::App {
                 let heal = if followed != adopted { Some(followed.clone()) } else { None };
                 self.panels.updates.status_privacy_list = followed;
                 self.panels.updates.status_privacy_synced = true;
-                if let Some(jids) = heal {
+                // No heal write in contacts mode: the
+                // command keeps the record's stored list
+                // there by design, so the write would be
+                // discarded and its read-back would land
+                // with the same unhealed entry and trigger
+                // this heal again on every state, forever.
+                // The mirror above still follows locally;
+                // the healed list reaches the record with
+                // the next list-mode write.
+                if let Some(jids) = heal.filter(|_| mode != "contacts") {
                     self.send_backend(BackendCommand::SetStatusPrivacy {
                         mode: mode.clone(),
                         jids,

@@ -196,9 +196,12 @@ pub(crate) fn windows_open_command(exec_path: &std::path::Path) -> String {
 /// executable (both schemes in [`SCHEMES`]). The portable
 /// executable's only registration path; the installer's
 /// `[Registry]` section writes the identical keys. Compare-first,
-/// like the autostart reconcile. A no-op off Windows: Linux
-/// registers through the desktop entry and macOS through the
-/// bundle's `CFBundleURLTypes`.
+/// like the autostart reconcile. Uninstall removes a scheme key
+/// only while it still points at the installed copy (see the
+/// installer's `[Code]` section), so uninstalling never takes a
+/// portable copy's registration with it. A no-op off Windows:
+/// Linux registers through the desktop entry and macOS through
+/// the bundle's `CFBundleURLTypes`.
 pub(crate) fn sync_protocol_handler() {
     #[cfg(windows)]
     {
@@ -569,6 +572,38 @@ mod tests {
             windows_open_command(std::path::Path::new(r"C:\Apps\whatsheaven.exe")),
             "\"C:\\Apps\\whatsheaven.exe\" \"%1\""
         );
+    }
+
+    /// The installer removes a scheme key on uninstall only
+    /// while it still points at the installed copy: the portable
+    /// executable registers the same keys for its own path, and
+    /// an unconditional delete would take the portable copy's
+    /// registration with the installed one.
+    #[test]
+    fn installer_only_removes_scheme_keys_pointing_at_the_install() {
+        let iss = include_str!("../../../packaging/windows/whatsheaven.iss");
+        // The word survives in a comment explaining why the flag is
+        // gone; only a live flag on a registry line would delete.
+        assert!(
+            !iss.lines()
+                .any(|line| line.contains("uninsdeletekey")
+                    && !line.trim_start().starts_with(';')),
+            "no unconditional scheme-key delete survives in the installer"
+        );
+        assert!(
+            iss.contains("CurUninstallStepChanged"),
+            "uninstall cleans the scheme keys from the [Code] section"
+        );
+        assert!(
+            iss.contains("RegDeleteKeyIncluding"),
+            "the cleanup deletes the whole key tree when it owns it"
+        );
+        for scheme in SCHEMES {
+            assert!(
+                iss.contains(&format!("DeleteSchemeKeyIfInstalled('{scheme}')")),
+                "uninstall checks the {scheme} key before deleting it"
+            );
+        }
     }
 
     /// The end-to-end inbox path against a temp data dir: a

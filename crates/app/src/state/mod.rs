@@ -3054,6 +3054,15 @@ impl App {
             // staged photo.
             app.open_photo_editor(0);
         }
+        // macOS delivers links as Apple Events outside any egui
+        // pass: the handler wakes the app through this repaint
+        // request, so the hidden-window pass drains a queued
+        // link instead of waiting for the window to be shown.
+        #[cfg(target_os = "macos")]
+        macos_url::set_repaint_callback(Some(std::sync::Arc::new({
+            let ctx = egui_ctx.clone();
+            move || ctx.request_repaint()
+        })));
         app
     }
 

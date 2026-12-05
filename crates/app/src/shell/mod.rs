@@ -34,8 +34,15 @@ impl eframe::App for App {
     /// call; the drain is idempotent (the frame step finds
     /// the channel already empty), so running it on both
     /// paths changes nothing while the window is shown.
+    /// Deep links drain here for the same reason: a link
+    /// queued by the macOS handler, a file the second
+    /// process left in the inbox, and a parked cold-start
+    /// link all wait for a frame that never comes while
+    /// the window is hidden, and the handler's repaint
+    /// request is what wakes this pass to take them.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_tray_actions(ctx);
+        crate::deep_link::poll_link_inbox(self, ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -539,5 +546,47 @@ mod tests {
         click_at(&mut app, &ctx, avatar, &mut time);
         assert_eq!(app.shell.screen, Screen::Settings, "a second avatar click keeps Settings open");
         assert!(!app.shell.account_menu_open, "the account menu never opens");
+    }
+
+    /// A link the second process left in the inbox drains from
+    /// the hidden-window pass (`logic`), not only from a visible
+    /// frame: the file is gone after one logic call. The file
+    /// assertion is the load-bearing one: a parallel shell
+    /// test's frame could consume the file first, which still
+    /// leaves it gone.
+    #[test]
+    fn logic_drains_a_forwarded_link_while_hidden() {
+        let ctx = egui::Context::default();
+        let mut app = shell_app(&ctx);
+        let home = std::env::temp_dir().join("whatsheaven-shell-test-home");
+        let _ = std::fs::remove_dir_all(crate::deep_link::inbox_dir(&home));
+        assert!(crate::deep_link::forward_link(
+            &home,
+            "whatsheaven://chat/6281234567890@s.whatsapp.net"
+        ));
+        let mut frame = eframe::Frame::_new_kittest();
+        <App as eframe::App>::logic(&mut app, &ctx, &mut frame);
+        assert!(
+            crate::deep_link::inbox_dir(&home)
+                .read_dir()
+                .map(|mut entries| entries.next().is_none())
+                .unwrap_or(true),
+            "the logic pass consumed the inbox file"
+        );
+    }
+
+    /// A parked link retries from the hidden-window pass too:
+    /// the slot is empty after one logic call, and the demo
+    /// notice answers the link instead of dropping it.
+    #[test]
+    fn logic_retries_the_parked_link() {
+        let ctx = egui::Context::default();
+        let mut app = shell_app(&ctx);
+        app.services.pending_link =
+            Some("whatsheaven://chat/6281234567890@s.whatsapp.net".to_owned());
+        let mut frame = eframe::Frame::_new_kittest();
+        <App as eframe::App>::logic(&mut app, &ctx, &mut frame);
+        assert!(app.services.pending_link.is_none(), "the logic pass took the parked link");
+        assert!(app.shell.notice.is_some(), "the link is answered, not dropped");
     }
 }

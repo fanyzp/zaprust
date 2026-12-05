@@ -676,31 +676,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Dropping a backend's channels must give the whole session
-    /// back: supervisor, pump, drainer and the fake's ticker all
-    /// exit, so a process that spawns and drops backends in a
-    /// loop (the app suite does this hundreds of times in one
-    /// test process) does not accumulate threads. The count is
-    /// read from /proc on Linux; elsewhere the cycle still runs
-    /// and only the assertion is skipped.
-    #[test]
-    fn dropped_channels_return_the_backends_threads() {
-        fn thread_count() -> Option<usize> {
-            let status = std::fs::read_to_string("/proc/self/status").ok()?;
-            status
-                .lines()
-                .find(|l| l.starts_with("Threads:"))
-                .and_then(|l| l.split_whitespace().nth(1))
-                .and_then(|v| v.parse().ok())
-        }
-        fn spawn_and_drop() {
-            let channels = spawn_backend(
-                || Box::new(FakeBackend::waiting()) as Box<dyn Backend>,
-                test_config(),
-                no_wake(),
-            );
-            drop(channels);
-        }
+    /// Thread count from /proc on Linux; None elsewhere.
+    fn thread_count() -> Option<usize> {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        status
+            .lines()
+            .find(|l| l.starts_with("Threads:"))
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|v| v.parse().ok())
+    }
+
+    /// Run the `spawn_and_drop` cycle, then assert the thread
+    /// count settles back to the baseline (plus a small
+    /// allowance for sibling tests' transient threads). The
+    /// count is read from /proc on Linux; elsewhere the cycle
+    /// still runs and only the assertion is skipped.
+    fn assert_threads_return_after(cycles: usize, spawn_and_drop: fn()) {
         // Warm-up: the first spawn pays one-off process setup,
         // and its teardown must settle before the baseline is
         // taken.
@@ -709,12 +700,12 @@ mod tests {
         let Some(baseline) = thread_count() else {
             // No /proc to measure with: run the cycle anyway so
             // a hang or a panic in teardown still fails here.
-            for _ in 0..16 {
+            for _ in 0..cycles {
                 spawn_and_drop();
             }
             return;
         };
-        for _ in 0..48 {
+        for _ in 0..cycles {
             spawn_and_drop();
         }
         // Teardown is prompt but asynchronous (the helpers poll
@@ -734,6 +725,71 @@ mod tests {
             lowest <= baseline + 6,
             "dropped backends leaked threads: baseline {baseline}, lowest after drops {lowest}"
         );
+    }
+
+    /// Spawn a backend, wait until its run has provably started,
+    /// then drop the channels.
+    fn spawn_started_and_drop() {
+        let channels = spawn_backend(
+            || Box::new(FakeBackend::waiting()) as Box<dyn Backend>,
+            test_config(),
+            no_wake(),
+        );
+        // The handshake: only a started run answers ConnectQr
+        // with a QrCode, so waiting for it proves the cycle under
+        // test actually ran a backend. Without it the supervisor
+        // can lose the startup race on every cycle (the pump
+        // flags the UI gone before the first attempt registers)
+        // and the thread count then passes without ever
+        // exercising a run: a run whose command channel stays
+        // open on UI disconnect would leak its threads
+        // undetected.
+        channels.commands.send(BackendCommand::ConnectQr).expect("channel open");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                panic!("backend run never started: no QrCode within 5s");
+            }
+            match channels.events.recv_timeout(remaining) {
+                Ok(BackendEvent::QrCode { .. }) => break,
+                Ok(_) => continue,
+                Err(_) => panic!("backend run never started: no QrCode within 5s"),
+            }
+        }
+        drop(channels);
+    }
+
+    /// Spawn a backend and drop its channels at once, before
+    /// any run is known to have started.
+    fn spawn_and_drop() {
+        let channels = spawn_backend(
+            || Box::new(FakeBackend::waiting()) as Box<dyn Backend>,
+            test_config(),
+            no_wake(),
+        );
+        drop(channels);
+    }
+
+    /// Dropping a backend's channels must give the whole session
+    /// back: supervisor, pump, drainer and the fake's ticker all
+    /// exit, so a process that spawns and drops backends in a
+    /// loop (the app suite does this hundreds of times in one
+    /// test process) does not accumulate threads.
+    #[test]
+    fn dropped_channels_return_the_backends_threads() {
+        assert_threads_return_after(48, spawn_started_and_drop);
+    }
+
+    /// Dropping the channels before the run starts must still
+    /// return the supervisor and its helpers: the session ends
+    /// even when no backend run ever started. Kept as its own
+    /// test: on its own it cannot prove a run's threads are
+    /// returned, because a run that never starts has no threads
+    /// to leak.
+    #[test]
+    fn dropped_channels_before_the_run_starts_return_the_supervisors_threads() {
+        assert_threads_return_after(16, spawn_and_drop);
     }
 
     struct PanicOnceBackend {

@@ -4,7 +4,7 @@
 # Usage: run_frame_capture.sh <binary> <outdir> [seconds]
 #
 # Automated scenarios (each a separate launch, labelled through
-# WHATSHAVEN_SCENARIO): idle (no input), open_chat (one xdotool
+# WHATSHEAVEN_SCENARIO): idle (no input), open_chat (one xdotool
 # click on the first chat row), scroll (click, then repeated wheel
 # flings for 10 s), typing (click composer, type a long message),
 # sync_scroll (fake-backend launch, click, wheel flings).
@@ -15,14 +15,14 @@ bin="$1"
 out="${2:-frame-logs}"
 secs="${3:-70}"
 mkdir -p "$out"
-export WHATSHAVEN_PROFILE=1
+export WHATSHEAVEN_PROFILE=1
 
 run_scenario() {
     name="$1"; mode="$2"; extra="$3"
     log="$out/$name.frames"
     : > "$log"
-    WHATSHAVEN_SCENARIO="$name" WHATSHAVEN_FRAME_LOG="$log" \
-        WHATSHAVEN_PROFILE_LOG="$out/$name.startup" \
+    WHATSHEAVEN_SCENARIO="$name" WHATSHEAVEN_FRAME_LOG="$log" \
+        WHATSHEAVEN_PROFILE_LOG="$out/$name.startup" \
         "$bin" $extra --demo &
     pid=$!
     sleep 8
@@ -53,7 +53,7 @@ run_scenario() {
     echo "scenario $name done: $(wc -l < "$log") frames"
 }
 
-if ! pgrep -x Xvfb >/dev/null 2>&1; then
+if [ ! -S /tmp/.X11-unix/X99 ]; then
     Xvfb :99 -screen 0 1440x900x24 &
     sleep 2
 fi

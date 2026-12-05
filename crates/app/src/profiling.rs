@@ -5,7 +5,7 @@
 //! - the `profiling` cargo feature (never a default feature, never
 //!   enabled by the release profile) turns on puffin scopes and the
 //!   puffin_http viewer server, or
-//! - the `WHATSHAVEN_PROFILE=1` environment variable turns on the
+//! - the `WHATSHEAVEN_PROFILE=1` environment variable turns on the
 //!   startup marks and the per-frame duration log.
 //!
 //! With neither set, the only cost is one cached atomic load per
@@ -14,10 +14,10 @@
 //! Outputs, when enabled:
 //! - Startup marks are appended as `startup_mark <name> <ms since
 //!   main entry>` lines to the file named by
-//!   `WHATSHAVEN_PROFILE_LOG` (or stderr when unset).
+//!   `WHATSHEAVEN_PROFILE_LOG` (or stderr when unset).
 //! - Frame durations are appended as `<scenario> <duration_us>`
-//!   lines to the file named by `WHATSHAVEN_FRAME_LOG`; the
-//!   scenario label comes from `WHATSHAVEN_SCENARIO` (default
+//!   lines to the file named by `WHATSHEAVEN_FRAME_LOG`; the
+//!   scenario label comes from `WHATSHEAVEN_SCENARIO` (default
 //!   `unspecified`). Summarize with `tools/perf/summarize_frames.py`.
 //! - With the `profiling` feature, a puffin_http server listens on
 //!   127.0.0.1:8585; open it with `puffin_viewer --url
@@ -38,7 +38,7 @@ static FIRST_FRAME: AtomicBool = AtomicBool::new(false);
 /// True when profiling output is enabled (feature or env).
 pub fn enabled() -> bool {
     *ENABLED.get_or_init(|| {
-        cfg!(feature = "profiling") || std::env::var_os("WHATSHAVEN_PROFILE").is_some()
+        cfg!(feature = "profiling") || std::env::var_os("WHATSHEAVEN_PROFILE").is_some()
     })
 }
 
@@ -60,7 +60,7 @@ pub fn mark(name: &'static str) {
         marks.push((name, elapsed));
     }
     let line = format!("startup_mark {name} {:.3}\n", elapsed.as_secs_f64() * 1000.0);
-    match std::env::var_os("WHATSHAVEN_PROFILE_LOG") {
+    match std::env::var_os("WHATSHEAVEN_PROFILE_LOG") {
         Some(path) => {
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
                 let _ = f.write_all(line.as_bytes());
@@ -107,20 +107,20 @@ pub fn start_puffin_server() {
 }
 
 /// Records one frame's `update()` duration (H2). No-op unless
-/// enabled and `WHATSHAVEN_FRAME_LOG` names a file.
+/// enabled and `WHATSHEAVEN_FRAME_LOG` names a file.
 pub fn record_frame(duration: Duration) {
     if !enabled() {
         return;
     }
     static LOG: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
     let log = LOG.get_or_init(|| {
-        let path = std::env::var_os("WHATSHAVEN_FRAME_LOG")?;
+        let path = std::env::var_os("WHATSHEAVEN_FRAME_LOG")?;
         let file = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
         Some(Mutex::new(file))
     });
     if let Some(file) = log {
         let scenario =
-            std::env::var("WHATSHAVEN_SCENARIO").unwrap_or_else(|_| "unspecified".into());
+            std::env::var("WHATSHEAVEN_SCENARIO").unwrap_or_else(|_| "unspecified".into());
         if let Ok(mut f) = file.lock() {
             let _ = writeln!(f, "{scenario} {}", duration.as_micros());
         }

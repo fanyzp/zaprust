@@ -1,5 +1,5 @@
 #!/bin/sh
-# H4 RSS snapshot: reads smaps_rollup for a running whatshaven pid.
+# H4 RSS snapshot: reads smaps_rollup for a running whatsheaven pid.
 # Usage: rss_snapshot.sh <pid> <label>
 # Defined points (see research-perf baseline): after 1 min idle,
 # after a 20k sync/drain, after scrolling 200 media items.

@@ -84,6 +84,7 @@ mod passkey;
 mod player;
 mod portrait;
 mod profile;
+mod profiling;
 mod recorder;
 mod rich_ui;
 #[cfg(test)]
@@ -250,6 +251,8 @@ fn acquire_instance_lock_in(dir: &std::path::Path) -> LockOutcome {
 }
 
 fn main() -> eframe::Result {
+    profiling::mark("main_entry");
+    profiling::start_puffin_server();
     install_panic_hook();
     // macOS delivers registered-scheme URLs as Apple Events,
     // never in argv, and neither winit nor eframe receives
@@ -347,7 +350,10 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             crate::theme::install_fonts(&cc.egui_ctx);
-            Ok(Box::new(App::new(args, &cc.egui_ctx)))
+            profiling::mark("install_fonts_done");
+            let app = App::new(args, &cc.egui_ctx);
+            profiling::mark("app_construction_done");
+            Ok(Box::new(app))
         }),
     )
 }

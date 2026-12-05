@@ -7,7 +7,10 @@ use crate::model::{Chat, ChatKind};
 /// A chat-list filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ChatFilter {
-    /// Everything except archived chats.
+    /// Everything except archived chats. A typed search
+    /// query on this filter still matches an archived chat
+    /// by title (see `filter_chats`); the unsearched list
+    /// hides them.
     #[default]
     All,
     /// Only chats with unread messages.
@@ -78,12 +81,28 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
 ///
 /// The search matches the chat title, the preview text, and the preview
 /// sender, case-insensitively.
+///
+/// A typed query on the plain (All) list also matches archived chats:
+/// the Archived panel carries no search control, matching native, so
+/// the plain-list search is the one path that finds an archived chat
+/// by title. This is the WA Web rule: a query with no kind filter
+/// matches archived chats, while the unsearched list still hides them
+/// and a kind-filtered search still does. Locked chats and channels
+/// never surface here: locked chats live behind the lock code, and
+/// channels live under their own preset.
 #[must_use]
 pub fn filter_chats<'a>(chats: &'a [Chat], filter: ChatFilter, query: &str) -> Vec<&'a Chat> {
     let query = query.trim().to_lowercase();
     let mut matched: Vec<&Chat> = chats
         .iter()
-        .filter(|c| filter.matches(c))
+        .filter(|c| {
+            filter.matches(c)
+                || (filter == ChatFilter::All
+                    && !query.is_empty()
+                    && c.archived
+                    && !c.locked
+                    && c.kind != ChatKind::Channel)
+        })
         .filter(|c| {
             query.is_empty()
                 || contains_folded(&c.title, &query)
@@ -576,6 +595,77 @@ mod tests {
         assert_eq!(filter_chats(&chats, ChatFilter::All, "MALVO").len(), 1);
         assert_eq!(filter_chats(&chats, ChatFilter::All, "yoga").len(), 1);
         assert!(filter_chats(&chats, ChatFilter::All, "no-such-chat").is_empty());
+    }
+
+    /// A title query on the plain list finds archived chats
+    /// (PR #233 follow-up, CodeRabbit 6203168273): the Archived
+    /// panel carries no search control, matching native, so the
+    /// plain-list search is the one path that can find an
+    /// archived chat by title. The native rule is WA Web's: a
+    /// typed query with no kind filter matches archived chats
+    /// by title, while the unsearched list still hides them and
+    /// kind-filtered search still does. Locked chats and
+    /// channels stay out of the plain search in every case.
+    #[test]
+    fn plain_list_search_finds_archived_chats_by_title() {
+        let mut chats = demo_chats();
+        let mike = chats
+            .iter_mut()
+            .find(|c| c.title == "Mike Johnson")
+            .expect("the demo roster carries Mike Johnson");
+        mike.archived = true;
+        // The unsearched plain list still hides archived chats.
+        assert!(
+            filter_chats(&chats, ChatFilter::All, "").iter().all(|c| c.title != "Mike Johnson"),
+            "an unsearched All list must not surface archived chats"
+        );
+        // A title query on the plain list surfaces the archived chat.
+        let found = filter_chats(&chats, ChatFilter::All, "mike");
+        assert!(
+            found.iter().any(|c| c.title == "Mike Johnson"),
+            "a plain-list title query must find the archived chat, got {:?}",
+            found.iter().map(|c| c.title.as_str()).collect::<Vec<_>>()
+        );
+        // A kind-filtered search still hides archived chats.
+        assert!(
+            filter_chats(&chats, ChatFilter::Unread, "mike")
+                .iter()
+                .all(|c| c.title != "Mike Johnson"),
+            "a kind-filtered search must not surface archived chats"
+        );
+        assert!(
+            filter_chats(&chats, ChatFilter::Favorites, "mike")
+                .iter()
+                .all(|c| c.title != "Mike Johnson"),
+            "a kind-filtered search must not surface archived chats"
+        );
+        // Locked chats stay out of the plain search even archived.
+        let mut locked = chats.clone();
+        locked
+            .iter_mut()
+            .find(|c| c.title == "Mike Johnson")
+            .expect("the demo roster carries Mike Johnson")
+            .locked = true;
+        assert!(
+            filter_chats(&locked, ChatFilter::All, "mike")
+                .iter()
+                .all(|c| c.title != "Mike Johnson"),
+            "a locked chat must stay out of the plain search"
+        );
+        // An archived channel stays out too: channels live under
+        // their own preset, never in the plain search.
+        let mut channelled = chats.clone();
+        let mike_channel = channelled
+            .iter_mut()
+            .find(|c| c.title == "Mike Johnson")
+            .expect("the demo roster carries Mike Johnson");
+        mike_channel.kind = ChatKind::Channel;
+        assert!(
+            filter_chats(&channelled, ChatFilter::All, "mike")
+                .iter()
+                .all(|c| c.title != "Mike Johnson"),
+            "an archived channel must stay out of the plain search"
+        );
     }
 
     /// Two wire-maximum counts must saturate the total,

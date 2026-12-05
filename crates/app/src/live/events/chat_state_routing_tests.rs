@@ -383,82 +383,43 @@ pub(super) fn participant_add_refresh_dispatch_failure_strands_nothing() {
         "control: a dispatched add shows the Busy notice"
     );
     // Discriminating: the backend dies between the op's
-    // two sends. A consumer thread spins on the command
-    // receiver (a parked recv wakes too slowly to beat
-    // the op's second send), takes exactly the first
-    // command, then watches briefly for the second: if
-    // the refresh command arrives, the interleaving was
-    // missed and the attempt is rebuilt; if it does not,
-    // the receiver is dropped with the refresh still
-    // unsent, which is the crash interleaving the claim
-    // names.
-    let mut landed: Option<App> = None;
-    for _attempt in 0..200 {
-        let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
-        app.panels.groups.share_history = false;
-        app.panels.groups.live_members.insert(
-            chat_id,
-            vec![crate::state::MemberRow {
-                address: "6281111111111@s.whatsapp.net".to_owned(),
-                label: "Alice Johnson".to_owned(),
-                detail: None,
-                admin: false,
-                member_label: None,
-            }],
-        );
-        app.panels.groups.members_requested.insert(chat_id);
-        let consumer = std::thread::spawn(move || {
-            let mut first: Option<BackendCommand> = None;
-            loop {
-                match cmd_rx.try_recv() {
-                    Ok(cmd) => {
-                        first = Some(cmd);
-                        break;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {
-                        std::hint::spin_loop();
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
-                }
-            }
-            let Some(first) = first else { return (false, None) };
-            let deadline = std::time::Instant::now() + std::time::Duration::from_micros(1);
-            let mut missed = false;
-            while std::time::Instant::now() < deadline {
-                match cmd_rx.try_recv() {
-                    Ok(_) => {
-                        missed = true;
-                        break;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {
-                        std::hint::spin_loop();
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
-                }
-            }
-            if missed {
-                return (false, Some(first));
-            }
-            drop(cmd_rx);
-            (true, Some(first))
-        });
-        app.group_participant_op(chat_id, Some(ADDR.to_owned()), backend::ParticipantOp::Add);
-        let (hit, first) = consumer.join().expect("the consumer thread panicked");
-        if !hit {
-            continue;
-        }
-        assert!(
-            matches!(first, Some(BackendCommand::GroupParticipants { .. })),
-            "the consumed first command is the participant op itself: {first:?}"
-        );
-        landed = Some(app);
-        break;
-    }
-    let app = landed.expect(
-        "the crash interleaving (first command consumed, refresh dispatch dead) \
-             could not be produced in 200 attempts",
+    // two sends, so the participant command leaves and the
+    // refresh dispatch fails. The failure is injected
+    // deterministically at the refresh's own send (see
+    // `fail_backend_send_after` in live::session): the
+    // command channel is a plain std mpsc channel, so no
+    // outside thread can drop the receiver between two
+    // back-to-back sends on the op's thread (the previous
+    // construction raced a spinning consumer against a 1
+    // microsecond window and could not be produced on a
+    // loaded machine in 200 attempts). The injected send
+    // fails through send_backend_outcome's real error path
+    // and the op's real outcome gating decides what
+    // settles, on the first attempt, every run.
+    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
+    app.panels.groups.share_history = false;
+    app.panels.groups.live_members.insert(
+        chat_id,
+        vec![crate::state::MemberRow {
+            address: "6281111111111@s.whatsapp.net".to_owned(),
+            label: "Alice Johnson".to_owned(),
+            detail: None,
+            admin: false,
+            member_label: None,
+        }],
     );
+    app.panels.groups.members_requested.insert(chat_id);
+    crate::live::session::fail_backend_send_after(1);
+    app.group_participant_op(chat_id, Some(ADDR.to_owned()), backend::ParticipantOp::Add);
+    // The participant command itself left; the refresh
+    // never did.
+    assert!(
+        matches!(cmd_rx.try_recv(), Ok(BackendCommand::GroupParticipants { .. })),
+        "the participant op's own command is dispatched before the failure"
+    );
+    assert!(cmd_rx.try_recv().is_err(), "the refresh command never leaves when its dispatch fails");
+    let app = app;
     // The dispatch error the failed refresh surfaced must
     // stand: no Busy notice may overwrite it.
     let notice = app.shell.notice.as_ref().expect("a notice stands");

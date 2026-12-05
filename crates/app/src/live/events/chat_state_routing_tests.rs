@@ -13396,6 +13396,130 @@ pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen() {
     );
 }
 
+/// The guest view of the channel info dialog carries
+/// no admin section, so its scroll body holds only the
+/// fact rows and the follower sample: with the body
+/// shrunk to the widest fact row, a wheel over the
+/// rest of the dialog never reaches the scroll area,
+/// and the tail of the sample stays offscreen no
+/// matter how long the user scrolls.
+#[test]
+pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen_for_a_guest() {
+    const CHANNEL_JID: &str = "120363000000000003@newsletter";
+    const NAME: &str = "City News";
+    const FIRST_FOLLOWER: &str = "Follower Number 01";
+    const LAST_FOLLOWER: &str = "Follower Number 50";
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    tx.send(BackendEvent::ChatUpsert(LiveChat {
+        jid: CHANNEL_JID.to_owned(),
+        title: NAME.to_owned(),
+        kind: LiveChatKind::Channel,
+        preview: String::new(),
+        preview_sender: None,
+        timestamp: BASE_TS,
+        unread: 0,
+        unread_reported: false,
+        archived: false,
+        locked: false,
+        pinned: false,
+        ephemeral_secs: 0,
+        muted: false,
+        mute_until: 0,
+        parent_jid: None,
+        is_parent: false,
+        from_history: false,
+    }))
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let chat_id = jid_id(CHANNEL_JID);
+    let mut channel = super::groups::channel_admin::follower_sample_channel(CHANNEL_JID, NAME);
+    channel.role = backend::LiveChannelRole::Guest;
+    app.session.live.as_mut().unwrap().channel_meta.insert(CHANNEL_JID.to_owned(), channel.clone());
+    app.session.live.as_mut().unwrap().channel_infos.insert(
+        CHANNEL_JID.to_owned(),
+        backend::LiveChannelInfo {
+            channel,
+            admin_count: Some(2),
+            follower_names: (1..=50).map(|n| format!("Follower Number {n:02}")).collect(),
+        },
+    );
+    app.panels.channel_info_for = Some(chat_id);
+    app.settings.motion = crate::motion::MotionSetting::Off;
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    let mut out = None;
+    for _ in 0..4 {
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut pass = ctx.run_pass(input, |ctx| {
+            app.draw_channel_info_dialog(ctx);
+        });
+        pass.textures_delta.clear();
+        out = Some(pass);
+    }
+    let out = out.expect("the info dialog pass paints");
+    let close = painted_text_rect(&out, "\u{e5cd}").expect("control: the close button paints");
+    painted_text_rect(&out, NAME).expect("control: the channel name paints");
+    // Discriminating assert first: the close glyph sits
+    // above the screen on this tree. (The follower
+    // expects below are discriminating too, not
+    // controls: egui's Label paints no shape at all for
+    // a rect outside the clip, so an offscreen follower
+    // name is absent from the output, verified by a
+    // shape dump of this construction: name at -270..-255, close at -264..-255,
+    // followers 01-08 culled, 09-35 painted.)
+    assert!(
+        close.top() >= 0.0 && close.bottom() <= 480.0,
+        "the close glyph paints at {:.1}..{:.1} vertically, outside the 480 height",
+        close.top(),
+        close.bottom()
+    );
+    let first = painted_text_rect(&out, FIRST_FOLLOWER).expect("the first follower name paints");
+    assert!(
+        first.top() >= 0.0 && first.bottom() <= 480.0,
+        "the first follower name paints at {:.1}..{:.1} vertically, outside the 480 height",
+        first.top(),
+        first.bottom()
+    );
+    // The tail of the sample is reachable by scrolling
+    // no bounded dialog can paint
+    // the 50th name in the initial pass, since egui's
+    // Label emits no shape outside the clip, so this leg
+    // wheels the dialog to the bottom and then holds
+    // the last name to the same on-screen bounds.
+    let mut last = None;
+    for frame in 1..=40u32 {
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(f64::from(frame) * 0.05),
+            events: vec![
+                egui::Event::PointerMoved(egui::pos2(160.0, 240.0)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: egui::vec2(0.0, -3.0),
+                    modifiers: egui::Modifiers::NONE,
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut pass = ctx.run_pass(input, |ctx| {
+            app.draw_channel_info_dialog(ctx);
+        });
+        pass.textures_delta.clear();
+        last = painted_text_rect(&pass, LAST_FOLLOWER);
+        if last.is_some() {
+            break;
+        }
+    }
+    let last = last.expect("the last follower name paints after scrolling");
+    assert!(
+        last.top() >= 0.0 && last.bottom() <= 480.0,
+        "the last follower name paints at {:.1}..{:.1} vertically, outside the 480 height",
+        last.top(),
+        last.bottom()
+    );
+}
+
 /// The channel poll
 /// composer paints the question field, one field row
 /// per option, the multiple-answers checkbox and the

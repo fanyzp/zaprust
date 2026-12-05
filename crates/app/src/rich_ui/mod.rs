@@ -245,16 +245,12 @@ impl App {
         self.conversation.reaction_picker_id = None;
     }
 
-    /// Starts editing one of my own text messages. An echo
-    /// whose send has not settled (still Sending, or Failed)
-    /// cannot be edited: the message does not exist on the
-    /// server yet (or never landed), and the edit command is
-    /// not routed through the chat's send queue, so it would
-    /// race the queued original or name a nonexistent
-    /// message, leaving the local apply with nothing honest
-    /// behind it. The context menu hides Edit for the same
-    /// states; this is the backstop behind that gate. A
-    /// settled message never returns to these states, so an
+    /// Starts editing one of my own text messages. An echo whose send has not settled (still
+    /// Sending, or Failed) cannot be edited: the message does not exist on the server yet (or
+    /// never landed), and the edit command is not routed through the chat's send queue, so it
+    /// would race the queued original or name a nonexistent message, leaving the local apply
+    /// with nothing honest behind it. The context menu hides Edit for the same states; this is
+    /// the backstop behind that gate. A settled message never returns to these states, so an
     /// edit armed here can never rot underneath the composer.
     pub(crate) fn start_edit(&mut self, msg_id: u64) {
         if let Some(msg) = self.conversation.conversation.iter().find(|m| m.id == msg_id) {
@@ -266,11 +262,8 @@ impl App {
             }
             self.conversation.composer.draft = msg.body.clone();
             self.conversation.composer.editing_id = Some(msg_id);
-            // The edit target replaces any armed reply or
-            // comment target: the three composer targets are
-            // mutually exclusive, and the submit takes the
-            // edit first, so a target left armed here would
-            // fire on the next plain send instead.
+            // The edit target replaces any armed reply or comment target: the three composer
+            // targets are mutually exclusive, and the submit takes the edit first, so a target left armed here would fire on the next plain send instead.
             self.conversation.composer.reply_to = None;
             self.conversation.composer.comment_to = None;
         }

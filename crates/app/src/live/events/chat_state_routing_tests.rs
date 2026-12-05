@@ -9,6 +9,11 @@ use backend::ChatAction;
 pub(super) const CHAT_JID: &str = "6281234567890@s.whatsapp.net";
 const BASE_TS: i64 = 1_700_000_000;
 
+/// One fresh data home per harness app, minted from a
+/// process-wide counter so parallel tests never share a
+/// settings file.
+static TEST_HOME_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The same live-mode harness as the burst tests: an app
 /// whose backend channels the test feeds and reads by hand,
 /// with an in-memory archive attached.
@@ -20,19 +25,32 @@ pub(super) fn live_app() -> (
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    // The fixture builds against a throwaway data home,
-    // never the machine's real profile (the shell fixtures'
-    // hermetic-home pattern): App::new loads the persisted
-    // settings from the data dir, so the machine's real
-    // settings.json would seed this harness's controls (the
-    // default timer, the composer drafts) with whatever that
-    // profile holds. A settings file an earlier test in this
-    // process persisted into the throwaway home is dropped
-    // first, so every harness app starts from the built-in
-    // defaults.
-    let temp_home = std::env::temp_dir().join("whatsheaven-chat-state-routing-test-home");
+    // The fixture builds against a throwaway data home
+    // that belongs to this harness app alone, never the
+    // machine's real profile (the shell fixtures'
+    // hermetic-home pattern) and never another harness
+    // app's: App::new loads the persisted settings from
+    // the data dir, so the machine's real settings.json
+    // would seed this harness's controls (the default
+    // timer, the composer drafts) with whatever that
+    // profile holds. The home is minted fresh per call
+    // (process id plus a counter, so two processes
+    // running this suite cannot collide either): a
+    // shared home let one test's save land in another
+    // fixture's settings and a second app start from
+    // the first test's settings instead of the built-in
+    // defaults. A save that runs while another fixture's
+    // override is active can still land in that
+    // fixture's throwaway home (the override stays
+    // process-wide, last call wins), but that home is
+    // never one a later App::new loads from, so no
+    // other test can start from it.
+    let temp_home = std::env::temp_dir().join(format!(
+        "whatsheaven-chat-state-routing-test-home-{}-{}",
+        std::process::id(),
+        TEST_HOME_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    ));
     let _ = std::fs::create_dir_all(&temp_home);
-    let _ = std::fs::remove_file(temp_home.join("settings.json"));
     backend::set_data_dir_override(Some(temp_home));
     let mut app = App::new(Args::parse(), &ctx);
     // App::new starts a real live session against this
@@ -1207,6 +1225,30 @@ pub(super) fn settings_json_never_carries_the_blocked_set() {
     assert!(
         !json.to_string().contains("424242"),
         "no blocked id leaks into any other settings field"
+    );
+}
+
+/// Each harness app gets a data home of its own: a
+/// setting the first app persists must not seed the
+/// second app, and the two homes must differ (the
+/// shared home used to resolve both to the same
+/// directory, so the second app could start from the
+/// first app's saved settings).
+#[test]
+pub(super) fn each_harness_app_gets_its_own_data_home() {
+    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    let first_home = backend::data_dir();
+    app.settings.read_receipts = false;
+    app.persist_settings();
+    let (app2, _tx, _ctx, _cmd_rx) = live_app();
+    let second_home = backend::data_dir();
+    assert_ne!(
+        first_home, second_home,
+        "each harness app gets its own home: {first_home:?} vs {second_home:?}"
+    );
+    assert!(
+        app2.settings.read_receipts,
+        "the second app starts from the built-in defaults, not the first app's saved setting"
     );
 }
 

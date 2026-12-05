@@ -113,8 +113,11 @@ impl App {
     /// previous value and leaves the switch showing it: the
     /// stored value still says the previous value, so without
     /// the rollback the next launch would recreate the entry
-    /// the user just turned off. On failure the error surfaces
-    /// as a notice.
+    /// the user just turned off. If the rollback itself fails,
+    /// the switch keeps the flipped value, which is the state
+    /// the OS entry is actually in, and the notice says the
+    /// entry could not be restored. On failure the error
+    /// surfaces as a notice.
     pub(crate) fn apply_autostart(&mut self, v: bool) {
         let previous = self.services.autostart;
         if let Err(error) = crate::autostart::sync_autostart(v) {
@@ -127,10 +130,24 @@ impl App {
         if let Err(error) = self.persist_settings() {
             // The save failed, so the stored value still says
             // `previous`: roll the OS entry back to match.
-            let _ = crate::autostart::sync_autostart(previous);
-            self.services.autostart = previous;
-            self.shell.notice =
-                Some(Notice::error(format!("Could not save the start at login setting: {error}")));
+            match crate::autostart::sync_autostart(previous) {
+                Ok(()) => {
+                    self.services.autostart = previous;
+                    self.shell.notice = Some(Notice::error(format!(
+                        "Could not save the start at login setting: {error}"
+                    )));
+                }
+                Err(rollback_error) => {
+                    // The OS entry still holds the flipped
+                    // value: the switch keeps showing it, and
+                    // the notice reports both failures instead
+                    // of claiming the restore landed.
+                    self.shell.notice = Some(Notice::error(format!(
+                        "Could not save the start at login setting: {error}; \
+                         the start at login entry could not be restored: {rollback_error}"
+                    )));
+                }
+            }
         }
     }
 }
@@ -190,18 +207,30 @@ mod tests {
         }
     }
 
+    /// Serializes the tests that redirect `XDG_CONFIG_HOME`:
+    /// the variable is process-wide, so two tests pointing it
+    /// at different homes (one of them also chmodding its
+    /// autostart directory read-only) must not run at the same
+    /// time, or one test's sync lands in the other's home.
+    static AUTOSTART_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// A flip whose save fails rolls the OS entry back: the
     /// switch stays off, the failure surfaces as a notice, and
     /// no autostart entry survives. The same flip with a working
-    /// save turns the entry on and records it.
+    /// save turns the entry on and records it. Linux only: the
+    /// entry path asserted here is the XDG `.desktop` file;
+    /// macOS and Windows write their native login entry under
+    /// the real home, which this test must not touch.
+    #[cfg(target_os = "linux")]
     #[test]
     fn failed_save_rolls_the_autostart_flip_back() {
+        let _env_lock = AUTOSTART_ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         // The autostart entry lives under the XDG config home:
         // point it at a throwaway dir, never the real home.
-        let config_home =
-            std::env::temp_dir().join(format!("whatsheaven-autostart-test-{}", std::process::id()));
+        let config_home = std::env::temp_dir()
+            .join(format!("whatsheaven-autostart-notifications-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&config_home);
         let _guard = EnvGuard::set("XDG_CONFIG_HOME", &config_home.to_string_lossy());
         // The settings save goes to the same throwaway home the
@@ -253,5 +282,106 @@ mod tests {
         assert!(app.shell.notice.is_none(), "a saved flip reports no error");
         let _ = std::fs::remove_dir_all(&config_home);
         let _ = std::fs::remove_file(&settings_path);
+    }
+
+    /// A rollback that fails leaves the switch in step with the
+    /// OS entry: the entry file already exists, the autostart
+    /// directory is read-only, and the save is blocked. Writing
+    /// the existing entry file needs no directory write, so the
+    /// flip lands; removing it for the rollback does, so the
+    /// rollback fails. The switch keeps the flipped value (the
+    /// entry's real state), and the notice says the entry could
+    /// not be restored. Linux only, for the same reason as the
+    /// rollback test above.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn failed_rollback_leaves_the_switch_with_the_os_entry() {
+        use std::os::unix::fs::PermissionsExt;
+        let _env_lock = AUTOSTART_ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let config_home = std::env::temp_dir()
+            .join(format!("whatsheaven-autostart-rollback-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&config_home);
+        let _guard = EnvGuard::set("XDG_CONFIG_HOME", &config_home.to_string_lossy());
+        let temp_home = std::env::temp_dir().join("whatsheaven-rollback-test-home");
+        let _ = std::fs::create_dir_all(&temp_home);
+        let settings_path = temp_home.join("settings.json");
+        let _ = std::fs::remove_file(&settings_path);
+        let _ = std::fs::remove_dir_all(&settings_path);
+        let mut app = App::new(Args::for_test(), &ctx);
+        let autostart_dir = config_home.join("autostart");
+        let entry = autostart_dir.join("whatsheaven.desktop");
+        std::fs::create_dir(&settings_path).expect("block settings.json with a directory");
+        // The data-dir override is process-wide and last-wins,
+        // so a try redirected by a parallel fixture is retried
+        // with the override re-pinned, never trusted.
+        let mut held = false;
+        let mut notice_text = String::new();
+        for _ in 0..10 {
+            backend::set_data_dir_override(Some(temp_home.clone()));
+            std::fs::create_dir_all(&autostart_dir).expect("autostart dir");
+            std::fs::write(&entry, "stale entry").expect("seed a stale entry");
+            std::fs::set_permissions(&autostart_dir, std::fs::Permissions::from_mode(0o555))
+                .expect("make the autostart dir read-only");
+            app.services.autostart = false;
+            app.shell.notice = None;
+            app.apply_autostart(true);
+            std::fs::set_permissions(&autostart_dir, std::fs::Permissions::from_mode(0o755))
+                .expect("restore the autostart dir");
+            if app.services.autostart
+                && entry.exists()
+                && app
+                    .shell
+                    .notice
+                    .as_ref()
+                    .is_some_and(|notice| notice.text.contains("could not be restored"))
+            {
+                notice_text =
+                    app.shell.notice.as_ref().map(|notice| notice.text.clone()).unwrap_or_default();
+                held = true;
+                break;
+            }
+        }
+        assert!(held, "the rollback failure held within ten tries");
+        assert!(app.services.autostart, "the switch matches the entry that is still there");
+        assert!(entry.exists(), "the entry stays when the rollback fails");
+        assert!(
+            notice_text.contains("could not be restored"),
+            "the notice reports the failed restore: {notice_text}"
+        );
+        let _ = std::fs::remove_dir_all(&config_home);
+        let _ = std::fs::remove_dir_all(&settings_path);
+        let _ = std::fs::remove_file(&settings_path);
+    }
+
+    /// A failed settings save returns its error at the shared
+    /// boundary: callers that ignore the return still leave the
+    /// logged diagnostic `persist_settings` emits, and the
+    /// error itself is what the autostart rollback keys on.
+    #[test]
+    fn persist_settings_returns_the_save_error() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let temp_home = std::env::temp_dir().join("whatsheaven-persist-test-home");
+        let _ = std::fs::create_dir_all(&temp_home);
+        let settings_path = temp_home.join("settings.json");
+        let _ = std::fs::remove_file(&settings_path);
+        let _ = std::fs::remove_dir_all(&settings_path);
+        let app = App::new(Args::for_test(), &ctx);
+        std::fs::create_dir(&settings_path).expect("block settings.json with a directory");
+        // The data-dir override is process-wide and last-wins:
+        // a try whose save landed in another home is retried
+        // with the override re-pinned, never trusted.
+        let mut held = false;
+        for _ in 0..10 {
+            backend::set_data_dir_override(Some(temp_home.clone()));
+            if app.persist_settings().is_err() {
+                held = true;
+                break;
+            }
+        }
+        assert!(held, "the blocked save returned its error within ten tries");
+        let _ = std::fs::remove_dir_all(&settings_path);
     }
 }

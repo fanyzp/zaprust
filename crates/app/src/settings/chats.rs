@@ -135,7 +135,7 @@ impl App {
             );
             if v != self.settings.replace_emoticons {
                 self.settings.replace_emoticons = v;
-                self.persist_settings();
+                let _ = self.persist_settings();
             }
             divider(ui, t);
             let mut v = self.settings.enter_sends;
@@ -151,7 +151,7 @@ impl App {
             );
             if v != self.settings.enter_sends {
                 self.settings.enter_sends = v;
-                self.persist_settings();
+                let _ = self.persist_settings();
             }
             divider(ui, t);
             let mut v = self.settings.animated_autoplay;
@@ -167,7 +167,7 @@ impl App {
             );
             if v != self.settings.animated_autoplay {
                 self.settings.animated_autoplay = v;
-                self.persist_settings();
+                let _ = self.persist_settings();
             }
         });
         if open_theme {
@@ -199,7 +199,7 @@ impl App {
         }
         if v != self.settings.spell_check {
             self.settings.spell_check = v;
-            self.persist_settings();
+            let _ = self.persist_settings();
         }
         // The personal dictionary lives behind the spell
         // row's own expansion affordance: hidden by
@@ -238,7 +238,7 @@ impl App {
                 if let Some(checker) = &mut self.settings.spell_checker {
                     checker.set_personal(&self.settings.spell_personal);
                 }
-                self.persist_settings();
+                let _ = self.persist_settings();
             }
         }
     }

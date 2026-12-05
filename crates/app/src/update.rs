@@ -283,7 +283,7 @@ impl App {
     /// hours.
     fn note_update_check_completed(&mut self) {
         self.services.update.last_check = now_unix();
-        self.persist_settings();
+        let _ = self.persist_settings();
     }
 
     /// Starts a version check on a worker thread. `manual` checks

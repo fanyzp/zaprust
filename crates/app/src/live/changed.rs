@@ -615,7 +615,7 @@ impl crate::state::App {
         }
         // The deleted chat's draft leaves the persisted set
         // with the chat, or a restart would resurrect it.
-        self.persist_settings();
+        let _ = self.persist_settings();
     }
 
     /// Applies a chat clearing the server reported (the chat

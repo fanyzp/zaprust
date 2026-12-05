@@ -56,19 +56,21 @@ fn read_json_file(path: &std::path::Path) -> Option<String> {
     Some(text)
 }
 
-fn write_json_file(path: &std::path::Path, text: &str) {
+fn write_json_file(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+        std::fs::create_dir_all(parent)?;
     }
-    write_file_atomic(path, text.as_bytes());
+    write_file_atomic(path, text.as_bytes())
 }
 
 /// Atomic file replacement: write a sibling temp file, flush it to
 /// disk, then rename over the target. A crash or power loss mid-save
 /// can no longer leave a torn file behind; the
 /// rename is atomic on both Unix and Windows for same-directory
-/// paths.
-pub(crate) fn write_file_atomic(path: &std::path::Path, bytes: &[u8]) {
+/// paths. Returns the write error instead of dropping it: callers
+/// that already changed state on the assumption the save landed
+/// (the autostart switch) must know it did not.
+pub(crate) fn write_file_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = path.with_extension("tmp");
     let written = (|| -> std::io::Result<()> {
@@ -88,9 +90,11 @@ pub(crate) fn write_file_atomic(path: &std::path::Path, bytes: &[u8]) {
         std::fs::rename(&tmp, path)?;
         Ok(())
     })();
-    if written.is_err() {
+    if let Err(error) = written {
         let _ = std::fs::remove_file(&tmp);
+        return Err(error);
     }
+    Ok(())
 }
 
 /// Whether a live message body is media-only, as a pure
@@ -371,12 +375,16 @@ impl App {
     }
 
     /// Persists the settings the user can change (privacy toggles,
-    /// appearance fine-tuning, feature configuration).
-    pub(crate) fn persist_settings(&self) {
+    /// appearance fine-tuning, feature configuration). Returns the
+    /// save error: most callers have nothing to roll back and
+    /// ignore it, but a caller that already changed OS state on
+    /// the assumption the save landed (the autostart switch)
+    /// must revert on failure.
+    pub(crate) fn persist_settings(&self) -> std::io::Result<()> {
         write_json_file(
             &backend::data_dir().join("settings.json"),
             &self.settings_json().to_string(),
-        );
+        )
     }
 
     /// The settings document exactly as [`App::persist_settings`]
@@ -1367,5 +1375,28 @@ mod tests {
         cache.forget(&path);
         assert!(!cache.still_failed(&path));
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// The atomic save reports its error instead of dropping
+    /// it: a plain path lands on disk as before, and writing
+    /// over a directory fails the rename, with the error
+    /// reaching the caller and the temp file cleaned up.
+    #[test]
+    fn write_file_atomic_reports_a_failed_save() {
+        let dir =
+            std::env::temp_dir().join(format!("whatsheaven-atomic-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let target = dir.join("settings.json");
+        write_file_atomic(&target, b"{\"a\":1}").expect("a plain save lands");
+        assert_eq!(std::fs::read(&target).expect("read back"), b"{\"a\":1}");
+        let _ = std::fs::remove_file(&target);
+        std::fs::create_dir(&target).expect("block the target with a directory");
+        assert!(
+            write_file_atomic(&target, b"{\"a\":2}").is_err(),
+            "a blocked save reports its error"
+        );
+        assert!(!dir.join("settings.tmp").exists(), "the temp file is cleaned up");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

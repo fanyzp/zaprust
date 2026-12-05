@@ -1360,7 +1360,7 @@ impl crate::state::App {
         if self.session.lock_code.is_some() || self.session.app_lock_enabled {
             self.session.lock_code = None;
             self.session.app_lock_enabled = false;
-            self.persist_settings();
+            let _ = self.persist_settings();
         }
         teardown::clear_status_mirror(self);
         session_mirrors::clear_contact_and_privacy_mirrors(&mut self.session); // The account's own business profile goes with
@@ -1977,7 +1977,7 @@ impl crate::state::App {
         if self.chatlist.selected_chat == chat_id {
             if self.conversation.composer.draft.trim().is_empty() {
                 self.conversation.composer.draft = body.to_owned();
-                self.persist_settings();
+                let _ = self.persist_settings();
             }
         } else if self
             .conversation
@@ -1987,7 +1987,7 @@ impl crate::state::App {
             .is_none_or(|draft| draft.trim().is_empty())
         {
             self.conversation.composer.chat_drafts.insert(chat_id, body.to_owned());
-            self.persist_settings();
+            let _ = self.persist_settings();
         }
     }
 

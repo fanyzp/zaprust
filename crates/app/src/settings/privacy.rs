@@ -296,7 +296,7 @@ impl App {
             let _ = open::that("https://faq.whatsapp.com");
         } else if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.settings.link_previews = !self.settings.link_previews;
-            self.persist_settings();
+            let _ = self.persist_settings();
         }
         paint_highlight(
             ui,
@@ -558,7 +558,7 @@ impl App {
                         );
                     if sent {
                         self.settings.default_ephemeral_secs = secs;
-                        self.persist_settings();
+                        let _ = self.persist_settings();
                     }
                 }
             }
@@ -760,7 +760,7 @@ impl App {
                 );
                 if v != self.session.app_lock_enabled {
                     self.session.app_lock_enabled = v;
-                    self.persist_settings();
+                    let _ = self.persist_settings();
                 }
                 divider(ui, t);
                 row_with(ui, t, &crate::i18n::t("privacy.lock_now"), "", |ui| {
@@ -784,7 +784,7 @@ impl App {
                 } else {
                     self.session.lock_code =
                         Some(core::lockcode::LockCode::new(&self.session.lock_new_entry.clone()));
-                    self.persist_settings();
+                    let _ = self.persist_settings();
                     self.session.lock_new_entry.clear();
                     self.session.lock_form_error = None;
                     self.shell.notice = Some(Notice::info(crate::i18n::t("privacy.lock_set")));
@@ -804,7 +804,7 @@ impl App {
                 } else {
                     self.session.lock_code =
                         Some(core::lockcode::LockCode::new(&self.session.lock_new_entry.clone()));
-                    self.persist_settings();
+                    let _ = self.persist_settings();
                     self.session.lock_current_entry.clear();
                     self.session.lock_new_entry.clear();
                     self.session.lock_form_error = None;
@@ -822,7 +822,7 @@ impl App {
                 } else {
                     self.session.lock_code = None;
                     self.session.app_lock_enabled = false;
-                    self.persist_settings();
+                    let _ = self.persist_settings();
                     self.session.lock_current_entry.clear();
                     self.session.lock_new_entry.clear();
                     self.session.lock_form_error = None;

@@ -162,7 +162,7 @@ impl App {
             );
             if auto != self.services.update.auto_check {
                 self.services.update.auto_check = auto;
-                self.persist_settings();
+                let _ = self.persist_settings();
             }
             if self.services.update.phase == UpdatePhase::Available {
                 divider(ui, t);

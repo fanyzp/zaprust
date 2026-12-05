@@ -2069,7 +2069,7 @@ pub(super) fn failed_comment_body_does_not_return_as_a_plain_draft() {
     // fresh app does not load this test's draft.
     app.conversation.composer.draft.clear();
     app.conversation.composer.chat_drafts.remove(&chat_id);
-    app.persist_settings();
+    let _ = app.persist_settings();
 }
 
 /// Resend re-dispatches a failed text echo's send

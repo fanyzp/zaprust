@@ -179,7 +179,7 @@ async fn await_replay_delivery(
 /// dropping the future once a response is being applied, so
 /// the run is left to reach its own verdict (a connection lost
 /// mid-run comes back as retryable collections, a client that
-/// stopped comes back as an error). A success is reported
+/// stopped comes back as an error). The verdict is reported
 /// only after the replay-delivery barrier below: the library
 /// returns once replay mutations are dispatched to its event
 /// bus, not once the handlers ran, and a full bus mailbox
@@ -187,10 +187,15 @@ async fn await_replay_delivery(
 /// callback to go quiet with none in flight and checks the
 /// client's dropped-event count, reporting failure instead
 /// of success when replay delivery was lost or cannot be
-/// confirmed.
+/// confirmed. The wait runs on every outcome, not only on
+/// success: a failed run still dispatched the replay for
+/// the collections it did sync before it failed, and
+/// releasing the guard before that replay drains would let
+/// a replayed deletion translated after the release read
+/// as live and be applied (see [`finish_resync_run`]).
 /// `running` is the caller's
-/// overlap guard, already claimed; it is released when the run
-/// ends, whatever the outcome.
+/// overlap guard, already claimed; it is released only after
+/// that wait, whatever the outcome.
 async fn run_app_state_resync(
     client: std::sync::Arc<whatsapp_rust::Client>,
     events: crate::EventSink,
@@ -204,34 +209,93 @@ async fn run_app_state_resync(
         .await;
     let event = match result {
         Ok(report) => match app_state_resync_outcome(&report) {
-            Ok(()) => match await_replay_delivery(
-                &translated,
-                &in_flight,
-                dropped_before,
-                &|| client.stats().events_dropped,
-                REPLAY_DELIVERY_QUIET_POLLS,
-                REPLAY_DELIVERY_POLL,
-                REPLAY_DELIVERY_TIMEOUT,
-                None,
-            )
-            .await
-            {
-                Ok(()) => BackendEvent::AppStateResynced,
-                Err("lost") => BackendEvent::AppStateResyncFailed {
-                    message: "Some replayed updates were lost while they were being delivered, so the repair is incomplete. Check the connection and try again.".to_owned(),
-                },
-                Err(_) => BackendEvent::AppStateResyncFailed {
-                    message: "The replayed updates could not be confirmed as delivered, so the repair may be incomplete. Check the connection and try again.".to_owned(),
-                },
-            },
+            Ok(()) => BackendEvent::AppStateResynced,
             Err(message) => BackendEvent::AppStateResyncFailed { message },
         },
         Err(e) => BackendEvent::AppStateResyncFailed {
             message: format!("Resyncing account data failed: {}", app_state_error_words(&e)),
         },
     };
-    running.store(false, std::sync::atomic::Ordering::SeqCst);
+    let event = finish_resync_run(
+        event,
+        &running,
+        &translated,
+        &in_flight,
+        dropped_before,
+        &|| client.stats().events_dropped,
+        REPLAY_DELIVERY_QUIET_POLLS,
+        REPLAY_DELIVERY_POLL,
+        REPLAY_DELIVERY_TIMEOUT,
+        None,
+    )
+    .await;
     events.emit(event);
+}
+
+/// Finishes one resync run: the replay the library already
+/// dispatched must reach the session callback before the
+/// overlap guard is released, on every outcome, not only on
+/// success. A failed run still dispatched the replay for the
+/// collections it did sync before it failed (the library
+/// dispatches each applied collection before it reports the
+/// failure), and those events sit in the library event bus
+/// until the session callback reads them: releasing the guard
+/// first would let a replayed deletion translated after the
+/// release read as live and be applied, wiping the archive
+/// the repair promises to keep. So the delivery barrier runs
+/// here for a failure too, and only then is the guard
+/// released; a failure verdict is unchanged by the wait, and
+/// a success is reported only when the barrier confirms
+/// delivery (a lost or unconfirmed delivery turns it into
+/// the matching failure, as before). `on_observe` is the
+/// barrier observation hook; production passes `None`,
+/// tests drive a producer from it so the wait is ordered
+/// against the guard release instead of against wall-clock
+/// sleeps. The ten inputs are the finish contract
+/// (verdict, guard, counter pair, drop check, wait triple,
+/// observation hook); bundling them would hide what each
+/// call site passes, so the lint is allowed here, as for
+/// the barrier itself.
+#[allow(clippy::too_many_arguments)]
+async fn finish_resync_run(
+    event: BackendEvent,
+    running: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    translated: &std::sync::Arc<std::sync::atomic::AtomicU64>,
+    in_flight: &std::sync::Arc<std::sync::atomic::AtomicU64>,
+    dropped_before: u64,
+    dropped_now: &(dyn Fn() -> u64 + Send + Sync),
+    quiet_polls: u32,
+    poll: std::time::Duration,
+    timeout: std::time::Duration,
+    on_observe: Option<&(dyn Fn(u64) + Send + Sync)>,
+) -> BackendEvent {
+    let event = match await_replay_delivery(
+        translated,
+        in_flight,
+        dropped_before,
+        dropped_now,
+        quiet_polls,
+        poll,
+        timeout,
+        on_observe,
+    )
+    .await
+    {
+        Ok(()) => event,
+        Err("lost") if matches!(event, BackendEvent::AppStateResynced) => {
+            BackendEvent::AppStateResyncFailed {
+                message: "Some replayed updates were lost while they were being delivered, so the repair is incomplete. Check the connection and try again.".to_owned(),
+            }
+        }
+        Err(_) if matches!(event, BackendEvent::AppStateResynced) => {
+            BackendEvent::AppStateResyncFailed {
+                message: "The replayed updates could not be confirmed as delivered, so the repair may be incomplete. Check the connection and try again.".to_owned(),
+            }
+        }
+        Err(_) => event,
+    };
+    running.store(false, std::sync::atomic::Ordering::SeqCst);
+    event
 }
 
 /// Claims the overlap guard for one resync command and
@@ -580,6 +644,232 @@ mod tests {
                 Err("unconfirmed"),
                 "a callback that never returns is an unconfirmed delivery"
             );
+        });
+    }
+
+    /// The failure path drains before the guard is released:
+    /// a run that synced some collections and then failed
+    /// still dispatched their replay, and a replayed deletion
+    /// translated after the release would read as live. The
+    /// producer increments are driven by the observations of
+    /// the barrier itself (as in the moving-count barrier
+    /// test), and the hook also records whether the guard was
+    /// still set at each observation: every observation must
+    /// see it set, and only the return releases it.
+    #[test]
+    fn resync_failure_keeps_the_guard_until_the_replay_drains() {
+        run_test(async {
+            use std::sync::atomic::Ordering::SeqCst;
+            let translated = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let in_flight = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let guard_seen = seen.clone();
+            let moved = translated.clone();
+            let guard = running.clone();
+            let observe = |now: u64| {
+                guard_seen.lock().expect("not poisoned").push((now, guard.load(SeqCst)));
+                if now < 3 {
+                    moved.fetch_add(1, SeqCst);
+                }
+            };
+            let failure = BackendEvent::AppStateResyncFailed {
+                message: "Some account data could not be resynced (regular). Check the connection and try again.".to_owned(),
+            };
+            let event = finish_resync_run(
+                failure,
+                &running,
+                &translated,
+                &in_flight,
+                0,
+                &|| 0,
+                3,
+                std::time::Duration::from_millis(1),
+                std::time::Duration::from_secs(5),
+                Some(&observe),
+            )
+            .await;
+            assert_eq!(
+                event,
+                BackendEvent::AppStateResyncFailed {
+                    message: "Some account data could not be resynced (regular). Check the connection and try again.".to_owned(),
+                },
+                "a failed run keeps its own failure verdict"
+            );
+            let seen = seen.lock().expect("not poisoned");
+            assert_eq!(
+                seen.iter().map(|(now, _)| *now).collect::<Vec<_>>(),
+                vec![0, 1, 2, 3, 3, 3, 3],
+                "the finish waited for the moving replay to still"
+            );
+            assert!(
+                seen.iter().all(|(_, set)| *set),
+                "the guard stayed set at every observation: {seen:?}"
+            );
+            assert!(!running.load(SeqCst), "the finish releases the guard on return");
+        });
+    }
+
+    /// A failed run keeps its own verdict when the replay is
+    /// lost on the way out: the loss reported by the barrier
+    /// does not overwrite a failure with a different failure,
+    /// and the guard is still released.
+    #[test]
+    fn resync_failure_keeps_its_message_when_the_replay_is_lost() {
+        run_test(async {
+            use std::sync::atomic::Ordering::SeqCst;
+            let translated = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let in_flight = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let failure = BackendEvent::AppStateResyncFailed {
+                message: "Some account data could not be resynced (regular). Check the connection and try again.".to_owned(),
+            };
+            let event = finish_resync_run(
+                failure,
+                &running,
+                &translated,
+                &in_flight,
+                0,
+                &|| 1,
+                3,
+                std::time::Duration::from_millis(1),
+                std::time::Duration::from_secs(5),
+                None,
+            )
+            .await;
+            assert_eq!(
+                event,
+                BackendEvent::AppStateResyncFailed {
+                    message: "Some account data could not be resynced (regular). Check the connection and try again.".to_owned(),
+                },
+                "a lost delivery does not rewrite a failure verdict"
+            );
+            assert!(!running.load(SeqCst), "the finish releases the guard on return");
+        });
+    }
+
+    /// A successful run is still reported as a success once
+    /// the replay drains: moving the barrier into the shared
+    /// finish must not change the success path.
+    #[test]
+    fn resync_success_is_reported_once_the_replay_drains() {
+        run_test(async {
+            use std::sync::atomic::Ordering::SeqCst;
+            let translated = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(4));
+            let in_flight = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let event = finish_resync_run(
+                BackendEvent::AppStateResynced,
+                &running,
+                &translated,
+                &in_flight,
+                0,
+                &|| 0,
+                3,
+                std::time::Duration::from_millis(1),
+                std::time::Duration::from_secs(5),
+                None,
+            )
+            .await;
+            assert_eq!(event, BackendEvent::AppStateResynced, "a drained replay is a success");
+            assert!(!running.load(SeqCst), "the finish releases the guard on return");
+        });
+    }
+
+    /// A successful run still becomes a failure when the
+    /// replay is lost: the lost-delivery mapping moved with
+    /// the barrier into the shared finish.
+    #[test]
+    fn resync_success_becomes_a_failure_when_the_replay_is_lost() {
+        run_test(async {
+            use std::sync::atomic::Ordering::SeqCst;
+            let translated = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let in_flight = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let event = finish_resync_run(
+                BackendEvent::AppStateResynced,
+                &running,
+                &translated,
+                &in_flight,
+                0,
+                &|| 1,
+                3,
+                std::time::Duration::from_millis(1),
+                std::time::Duration::from_secs(5),
+                None,
+            )
+            .await;
+            assert_eq!(
+                event,
+                BackendEvent::AppStateResyncFailed {
+                    message: "Some replayed updates were lost while they were being delivered, so the repair is incomplete. Check the connection and try again.".to_owned(),
+                },
+                "a lost delivery is a failed repair, not a success"
+            );
+            assert!(!running.load(SeqCst), "the finish releases the guard on return");
+        });
+    }
+
+    /// A failed run waits for a callback still in flight,
+    /// as a successful one does: a replay event whose
+    /// callback is blocked on the app event channel holds
+    /// the guard, so it cannot be translated after the
+    /// release. The hook releases the callback on the fifth
+    /// observation, as in the in-flight barrier test, so the
+    /// finish needs seven observations, not three.
+    #[test]
+    fn resync_failure_waits_for_a_callback_still_in_flight() {
+        run_test(async {
+            use std::sync::atomic::Ordering::SeqCst;
+            let translated = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let in_flight = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1));
+            let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let guard_seen = seen.clone();
+            let guard = running.clone();
+            let polls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let count = polls.clone();
+            let flight = in_flight.clone();
+            let observe = |now: u64| {
+                guard_seen.lock().expect("not poisoned").push((now, guard.load(SeqCst)));
+                if count.fetch_add(1, SeqCst) + 1 == 5 {
+                    flight.store(0, SeqCst);
+                }
+            };
+            let failure = BackendEvent::AppStateResyncFailed {
+                message: "Some account data could not be resynced (regular). Check the connection and try again.".to_owned(),
+            };
+            let event = finish_resync_run(
+                failure,
+                &running,
+                &translated,
+                &in_flight,
+                0,
+                &|| 0,
+                3,
+                std::time::Duration::from_millis(1),
+                std::time::Duration::from_secs(5),
+                Some(&observe),
+            )
+            .await;
+            assert_eq!(
+                event,
+                BackendEvent::AppStateResyncFailed {
+                    message: "Some account data could not be resynced (regular). Check the connection and try again.".to_owned(),
+                },
+                "a failed run keeps its own failure verdict"
+            );
+            let seen = seen.lock().expect("not poisoned");
+            assert_eq!(
+                seen.iter().map(|(now, _)| *now).collect::<Vec<_>>(),
+                vec![0, 0, 0, 0, 0, 0, 0],
+                "the finish polled past the release before it went quiet"
+            );
+            assert!(
+                seen.iter().all(|(_, set)| *set),
+                "the guard stayed set at every observation: {seen:?}"
+            );
+            assert!(!running.load(SeqCst), "the finish releases the guard on return");
         });
     }
 }

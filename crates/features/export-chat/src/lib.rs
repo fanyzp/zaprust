@@ -227,6 +227,22 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_service_notice_exports_as_the_placeholder() {
+        use core::model::{Message, MessageKind};
+        let chats = demo_chats();
+        let mut notice = Message::theirs(30, "Sarah", "the secret notice text", "10:30");
+        notice.kind = MessageKind::System;
+        notice.deleted = true;
+        let msgs = vec![notice];
+        let md = export_markdown(&chats[0], &msgs, "2026-11-14");
+        assert!(md.contains("[this message was deleted]"), "{md}");
+        assert!(!md.contains("the secret notice text"), "deleted notice leaked: {md}");
+        let txt = export_text(&chats[0], &msgs, "2026-11-14");
+        assert!(txt.contains("[this message was deleted]"), "{txt}");
+        assert!(!txt.contains("the secret notice text"), "deleted notice leaked: {txt}");
+    }
+
+    #[test]
     fn an_undecryptable_message_exports_as_the_placeholder_sentence() {
         use core::model::MessageKind;
         let chats = demo_chats();

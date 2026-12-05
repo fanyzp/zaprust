@@ -55,7 +55,7 @@ openh264 = { version = "0.9", optional = true }
 # call layer handles (receive-only video), not a build
 # variant.
 camera = { path = "../camera", optional = true }
-tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"], optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros"], optional = true }
 tracing = { version = "0.1", optional = true }
 # HTTP client for one call in the whatsapp module: downloading
 # the account's own profile picture bytes from the CDN URL the
@@ -70,8 +70,10 @@ ureq = { version = "3", default-features = false, features = ["rustls"], optiona
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"], optional = true }
 
 # Pinned to a git revision, deliberately not the crates.io release:
-# crates.io 0.7.0 enables a `simd` feature in wacore-binary that needs a
-# nightly compiler (portable_simd); this revision builds on stable.
+# crates.io 0.7.0 enabled a `simd` feature in wacore-binary that needed a
+# nightly compiler (portable_simd). At v0.8.0 that feature is gone from
+# wacore-binary, so the stable-build blocker no longer applies; the git
+# pin stays anyway so the exact upstream tree is the one reviewed.
 # Bump the rev deliberately,
 # never float it, the library is pre-1.0 and breaks API on purpose.
 # The library's `sqlite-storage-bundled` feature is deliberately NOT
@@ -81,7 +83,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # the whole tree (a SQLCipher build, SEC-F01) comes from the store
 # crate's rusqlite dependency instead and unifies onto the same
 # libsqlite3-sys 0.30 the library's diesel uses.
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "e634d245f71d66e2ae55f79ef714c4ca01615ed8", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native"], optional = true }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "f326af669b36263a23ecbf682ab64580098b1faa", default-features = false, features = ["sqlite-storage", "tokio-transport", "tokio-runtime", "ureq-client", "tokio-native"], optional = true }
 # Direct dependency for one call: the session store's connection
 # init hook runs `PRAGMA key` through diesel (SEC-F01). The version
 # matches the one the protocol library itself uses.

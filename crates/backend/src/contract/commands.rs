@@ -175,10 +175,13 @@ pub enum BackendCommand {
         /// True to mute, false to unmute.
         muted: bool,
     },
-    /// Set the account's status privacy: who may see my status updates. Persisted through the library's app-state
-    /// status-privacy action (the same record the phone edits), and answered like [`BackendCommand::SetPrivacy`]: a
-    /// fresh [`BackendEvent::PrivacyState`] carrying the `statusprivacy` and `statusprivacy_list` keys alongside
-    /// the privacy categories, or an [`BackendEvent::Error`].
+    /// Set the account's status privacy: who may see my status
+    /// updates. Persisted through the library's app-state
+    /// status-privacy action (the same record the phone edits):
+    /// the write starts from the synced record and changes only
+    /// the mode and the list, so untouched fields survive it.
+    /// Answered like [`BackendCommand::SetPrivacy`]: a fresh
+    /// [`BackendEvent::PrivacyState`], or an [`BackendEvent::Error`].
     SetStatusPrivacy {
         /// The audience mode: `contacts` (my contacts), `except` (my contacts except the list) or
         /// `share_with` (only share with the list).

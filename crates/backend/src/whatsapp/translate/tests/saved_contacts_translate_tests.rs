@@ -90,8 +90,7 @@ fn contact_update_reports_the_new_saved_contact() {
     action.full_name = Some("Sari Wulandari".to_owned());
     action.pn_jid = Some("628111222333@s.whatsapp.net".to_owned());
     action.lid_jid = Some("21750217740322@lid".to_owned());
-    let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
-        .expect("valid timestamp");
+    let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
     let event = Event::ContactUpdate(
         ContactUpdate::builder()
             .jid("628111222333@s.whatsapp.net".parse::<Jid>().expect("valid jid"))
@@ -127,8 +126,7 @@ fn contact_update_skips_a_server_masked_full_name() {
     );
     action.first_name = Some("Sari".to_owned());
     action.pn_jid = Some("628111222333@s.whatsapp.net".to_owned());
-    let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
-        .expect("valid timestamp");
+    let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
     let event = Event::ContactUpdate(
         ContactUpdate::builder()
             .jid("628111222333@s.whatsapp.net".parse::<Jid>().expect("valid jid"))
@@ -208,8 +206,7 @@ fn mapping_learned_by_an_unchanged_name_update_re_reports_the_saved_set() {
     action.full_name = Some("Bima Prasetyo".to_owned());
     action.pn_jid = Some("6281234567890@s.whatsapp.net".to_owned());
     action.lid_jid = Some("57243458396358@lid".to_owned());
-    let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
-        .expect("valid timestamp");
+    let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
     let update = Event::ContactUpdate(
         ContactUpdate::builder()
             .jid("6281234567890@s.whatsapp.net".parse::<Jid>().expect("valid jid"))
@@ -318,8 +315,7 @@ fn nameless_contact_update_teaches_the_form_pair() {
     action.lid_jid = Some("57243458396358@lid".to_owned());
     // No full_name, first_name or username: the action
     // carries the pair and no name.
-    let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
-        .expect("valid timestamp");
+    let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
     let update = Event::ContactUpdate(
         ContactUpdate::builder()
             .jid("6281234567890@s.whatsapp.net".parse::<Jid>().expect("valid jid"))
@@ -850,8 +846,7 @@ fn contact_removal_forgets_the_saved_contact_under_both_forms() {
     action.full_name = Some("Sari Wulandari".to_owned());
     action.pn_jid = Some("628111222333@s.whatsapp.net".to_owned());
     action.lid_jid = Some("21750217740322@lid".to_owned());
-    let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
-        .expect("valid timestamp");
+    let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
     let update = Event::ContactUpdate(
         ContactUpdate::builder()
             .jid("628111222333@s.whatsapp.net".parse::<Jid>().expect("valid jid"))
@@ -968,8 +963,7 @@ fn batch_repoint_swap_with_saved_assertions_keeps_names_on_the_right_people() {
 /// paths.
 #[test]
 fn contact_removal_of_an_unknown_contact_reports_nothing() {
-    let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
-        .expect("valid timestamp");
+    let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
     let removed = Event::ContactRemoved(
         ContactRemoved::builder()
             .jid("628111222333@s.whatsapp.net".parse::<Jid>().expect("valid jid"))

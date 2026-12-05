@@ -13,8 +13,7 @@ fn sink() -> (EventSink, std::sync::mpsc::Receiver<BackendEvent>) {
 fn receipt(kind: ReceiptType, from_me: bool) -> Event {
     let chat: Jid = "6281234567890@s.whatsapp.net".parse().expect("valid jid");
     let own: Jid = "10000000000@s.whatsapp.net".parse().expect("valid jid");
-    let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
-        .expect("valid timestamp");
+    let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
     Event::Receipt(
         Receipt::builder()
             .source(MessageSource {

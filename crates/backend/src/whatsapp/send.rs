@@ -1057,7 +1057,7 @@ pub(super) fn outgoing_interactive_response(
         flow.name = Some("quick_reply".to_owned());
         flow.params_json = Some(serde_json::json!({ "id": choice_id }).to_string());
         response.interactive_response_message = Some(
-            wa::__buffa::oneof::message::interactive_response_message::InteractiveResponseMessage::NativeFlowResponseMessage(
+            wa::message::interactive_response_message::InteractiveResponseMessage::NativeFlowResponseMessage(
                 Box::new(flow),
             ),
         );

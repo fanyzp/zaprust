@@ -9,9 +9,8 @@ fn sink() -> (EventSink, std::sync::mpsc::Receiver<BackendEvent>) {
     (EventSink { tx, wake: std::sync::Arc::new(|| {}) }, rx)
 }
 
-fn at() -> whatsapp_rust::wacore::chrono::DateTime<whatsapp_rust::wacore::chrono::Utc> {
-    whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
-        .expect("valid timestamp")
+fn at() -> whatsapp_rust::Timestamp {
+    whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp")
 }
 
 fn delete_event() -> Event {

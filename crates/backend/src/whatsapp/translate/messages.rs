@@ -219,19 +219,12 @@ pub(in super::super) fn translate_special(
 /// carries is an AI rich response. Every other protocol
 /// payload yields `None`, so the caller falls through to the
 /// generic protocol arms.
-pub(super) fn bot_reply_payload(
-    protocol: &wa::message::ProtocolMessage,
-) -> Option<&wa::Message> {
+pub(super) fn bot_reply_payload(protocol: &wa::message::ProtocolMessage) -> Option<&wa::Message> {
     if protocol.r#type != Some(wa::message::protocol_message::Type::MESSAGE_EDIT) {
         return None;
     }
     let edited = protocol.edited_message.as_option()?;
-    edited
-        .get_base_message()
-        .rich_response_message
-        .as_option()
-        .is_some()
-        .then_some(edited)
+    edited.get_base_message().rich_response_message.as_option().is_some().then_some(edited)
 }
 
 /// The ID a streamed bot-reply chunk files under: the
@@ -347,7 +340,7 @@ fn emit_bot_reply(
         .and_then(|info| info.edit_target_id.as_ref().map(ToString::to_string));
     let chunk_id = ctx.info.id.to_string();
     let reply_id = bot_reply_id(edit_target.as_deref(), &chunk_id).to_owned();
-    let timestamp = ctx.info.timestamp.timestamp();
+    let timestamp = ctx.info.timestamp.as_secs();
     if !bot_replies.accept(chat_jid, &reply_id, edit_target.is_some(), timestamp) {
         return;
     }
@@ -1146,7 +1139,7 @@ pub(in super::super) fn structured_text(
             // same way as the content: when the content is
             // empty or still a parameter skeleton, the title
             // is the body. The same placeholder rule applies.
-            use whatsapp_rust::prelude::wa::__buffa::oneof::message::template_message::hydrated_four_row_template::Title;
+            use whatsapp_rust::prelude::wa::message::template_message::hydrated_four_row_template::Title;
             if let Some(Title::HydratedTitleText(title)) = &hydrated.title {
                 if let Some(text) = clean(Some(title.clone())) {
                     if !text.contains("{{") {
@@ -1510,7 +1503,7 @@ pub(in super::super) fn translate_message(
         LiveChatKind::Broadcast => "Broadcast list".to_owned(),
         _ => last_resort_title(&chat_jid, &kind),
     };
-    let timestamp = ctx.info.timestamp.timestamp();
+    let timestamp = ctx.info.timestamp.as_secs();
     let chat = LiveChat {
         jid: chat_jid.clone(),
         title,
@@ -1778,7 +1771,7 @@ pub(in super::super) fn translate_status(
         author_jid,
         author_name,
         body,
-        ctx.info.timestamp.timestamp(),
+        ctx.info.timestamp.as_secs(),
         source.is_from_me,
         kind,
         &ctx.message,
@@ -2020,7 +2013,7 @@ fn classify_unwrapped(msg: &whatsapp_rust::prelude::wa::Message) -> (LiveMessage
 fn carousel_kind(
     interactive: &whatsapp_rust::prelude::wa::message::InteractiveMessage,
 ) -> Option<LiveMessageKind> {
-    use whatsapp_rust::prelude::wa::__buffa::oneof::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    use whatsapp_rust::prelude::wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
     let Some(InteractiveOneof::CarouselMessage(carousel)) = &interactive.interactive_message else {
         return None;
     };
@@ -2063,7 +2056,7 @@ fn carousel_kind(
 fn interactive_kind(
     interactive: &whatsapp_rust::prelude::wa::message::InteractiveMessage,
 ) -> Option<LiveMessageKind> {
-    use whatsapp_rust::prelude::wa::__buffa::oneof::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    use whatsapp_rust::prelude::wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
     if let Some(kind) = carousel_kind(interactive) {
         return Some(kind);
     }
@@ -2129,7 +2122,7 @@ fn native_flow_button(index: u32, name: &str, params_json: &str) -> Option<crate
 fn template_kind(
     template: &whatsapp_rust::prelude::wa::message::TemplateMessage,
 ) -> Option<LiveMessageKind> {
-    use whatsapp_rust::prelude::wa::__buffa::oneof::message::template_message::Format;
+    use whatsapp_rust::prelude::wa::message::template_message::Format;
     if let Some(hydrated) = template.hydrated_template.as_option() {
         return Some(hydrated_template_kind(hydrated));
     }
@@ -2163,7 +2156,7 @@ fn hydrated_template_kind(
     // The one text that can still serve as the body when the
     // content cannot: the hydrated title, under the same
     // recovery rule `structured_text` applies.
-    use whatsapp_rust::prelude::wa::__buffa::oneof::message::template_message::hydrated_four_row_template::Title;
+    use whatsapp_rust::prelude::wa::message::template_message::hydrated_four_row_template::Title;
     let title_serves = matches!(&hydrated.title, Some(Title::HydratedTitleText(title))
         if !title.trim().is_empty() && !title.contains("{{"));
     if content.contains("{{") && !title_serves {
@@ -2174,13 +2167,11 @@ fn hydrated_template_kind(
         .iter()
         .enumerate()
         .filter_map(|(index, button)| {
-            use whatsapp_rust::prelude::wa::__buffa::oneof::hydrated_template_button::HydratedButton;
+            use whatsapp_rust::prelude::wa::hydrated_template_button::HydratedButton;
             let (id, text, action) = match &button.hydrated_button {
-                Some(HydratedButton::QuickReplyButton(reply)) => (
-                    reply.id.clone().unwrap_or_default(),
-                    reply.display_text.clone()?,
-                    None,
-                ),
+                Some(HydratedButton::QuickReplyButton(reply)) => {
+                    (reply.id.clone().unwrap_or_default(), reply.display_text.clone()?, None)
+                }
                 Some(HydratedButton::UrlButton(url_button)) => (
                     String::new(),
                     url_button.display_text.clone()?,

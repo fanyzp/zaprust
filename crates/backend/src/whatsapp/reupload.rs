@@ -38,7 +38,7 @@ fn reupload_outcome(
 ) -> Option<String> {
     use whatsapp_rust::features::MediaRetryResult;
     match result {
-        Ok(MediaRetryResult::Success { direct_path }) if !direct_path.is_empty() => {
+        Ok(MediaRetryResult::Success { direct_path, .. }) if !direct_path.is_empty() => {
             Some(direct_path)
         }
         _ => None,
@@ -392,11 +392,17 @@ mod tests {
     fn reupload_outcome_maps_each_result_independently() {
         use whatsapp_rust::features::{MediaRetryResult, MediaReuploadError, MediaReuploadPhase};
         assert_eq!(
-            reupload_outcome(Ok(MediaRetryResult::Success { direct_path: "/v/fresh".to_owned() })),
+            reupload_outcome(Ok(MediaRetryResult::Success {
+                direct_path: "/v/fresh".to_owned(),
+                message_secret: None
+            })),
             Some("/v/fresh".to_owned())
         );
         assert_eq!(
-            reupload_outcome(Ok(MediaRetryResult::Success { direct_path: String::new() })),
+            reupload_outcome(Ok(MediaRetryResult::Success {
+                direct_path: String::new(),
+                message_secret: None
+            })),
             None,
             "an empty fresh path recovers nothing, as the single request treated it"
         );
@@ -422,9 +428,15 @@ mod tests {
         let outcomes = assemble_reupload_outcomes(
             vec![Some(0), None, Some(1), Some(2)],
             vec![
-                Ok(MediaRetryResult::Success { direct_path: "/v/a".to_owned() }),
+                Ok(MediaRetryResult::Success {
+                    direct_path: "/v/a".to_owned(),
+                    message_secret: None,
+                }),
                 Err(MediaReuploadError::NotLoggedIn),
-                Ok(MediaRetryResult::Success { direct_path: "/v/d".to_owned() }),
+                Ok(MediaRetryResult::Success {
+                    direct_path: "/v/d".to_owned(),
+                    message_secret: None,
+                }),
             ],
         );
         assert_eq!(outcomes, vec![Some("/v/a".to_owned()), None, None, Some("/v/d".to_owned())]);

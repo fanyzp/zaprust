@@ -131,7 +131,7 @@ pub(super) fn translate_event(
                     chat_jid: receipt.source.chat.to_string(),
                     message_ids: receipt.message_ids.iter().map(ToString::to_string).collect(),
                     kind,
-                    at: receipt.timestamp.timestamp(),
+                    at: receipt.timestamp.as_secs(),
                     actor: Some(receipt.source.sender.to_string()),
                 });
             }
@@ -324,7 +324,7 @@ pub(super) fn translate_event(
             sink.emit(BackendEvent::PresenceReceived {
                 chat_jid: update.from.to_string(),
                 online: matches!(update.status, PresenceStatus::Available),
-                last_seen: update.last_seen.map(|at| at.timestamp()),
+                last_seen: update.last_seen.map(|at| at.as_secs()),
             });
         }
         Event::TemporaryBan(ban) => {
@@ -500,7 +500,7 @@ pub(super) fn translate_event(
                 Some(sync.call_id.clone()),
                 Some(sync.from_me),
                 Some(sync.call_creator_jid.to_string()),
-                sync.record.start_time.filter(|t| *t > 0).or(Some(sync.timestamp.timestamp())),
+                sync.record.start_time.filter(|t| *t > 0).or(Some(sync.timestamp.as_secs())),
             ) {
                 sink.emit(BackendEvent::CallHistoryRecord { record });
             }
@@ -511,7 +511,7 @@ pub(super) fn translate_event(
                 None,
                 history.from_me,
                 history.call_creator_jid.as_ref().map(ToString::to_string),
-                history.timestamp.map(|t| t.timestamp()),
+                history.timestamp.map(|t| t.as_secs()),
             ) {
                 sink.emit(BackendEvent::CallHistoryRecord { record });
             }
@@ -634,7 +634,7 @@ pub(super) fn translate_event(
                     message_id: info.id.to_string(),
                     sender_jid: Some(info.source.sender.to_string()),
                     from_me: info.source.is_from_me,
-                    timestamp: info.timestamp.timestamp(),
+                    timestamp: info.timestamp.as_secs(),
                 });
             }
         }

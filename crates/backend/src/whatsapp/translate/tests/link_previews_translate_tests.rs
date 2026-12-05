@@ -18,8 +18,7 @@ fn disable_link_previews_update_crosses_the_boundary_inverted() {
         let mut action =
             whatsapp_rust::prelude::wa::sync_action_value::PrivacySettingDisableLinkPreviewsAction::default();
         action.is_previews_disabled = Some(disabled);
-        let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
-            .expect("valid timestamp");
+        let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
         let event = Event::DisableLinkPreviewsUpdate(
             DisableLinkPreviewsUpdate::builder()
                 .previews_disabled(disabled)

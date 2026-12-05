@@ -11,13 +11,16 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-use core::model::{Chat, Message, MessageKind};
+use core::model::{Chat, Message, MessageKind, NoticeKind};
 
 /// Renders a conversation as a Markdown document.
 ///
 /// The header carries export metadata (chat name, export date,
-/// message count). System notices are rendered as blockquote lines;
-/// media messages are represented by a bracketed placeholder
+/// message count). System notices and official notice cards
+/// (encryption, business, Meta AI) are rendered as blockquote
+/// lines; the one-time-code notice keeps its participant row,
+/// like the incoming-shaped bubble it renders as. Media
+/// messages are represented by a bracketed placeholder
 /// describing the content (the export carries text, not media
 /// bytes). Edited messages gain an `(edited)` marker; deleted ones
 /// export as the standard placeholder, and messages whose archived
@@ -38,7 +41,7 @@ pub fn export_markdown(chat: &Chat, messages: &[Message], exported_at: &str) -> 
     }
     out.push_str(&format!("{exported_at} · {} messages\n\n---\n\n", messages.len()));
     for msg in messages {
-        if msg.kind == MessageKind::System {
+        if is_service_row(msg) {
             out.push_str(&format!("> _{}_\n\n", msg.body));
         } else {
             let who = msg.sender.as_deref().unwrap_or("Me");
@@ -66,7 +69,7 @@ pub fn export_text(chat: &Chat, messages: &[Message], exported_at: &str) -> Stri
     let mut out = String::new();
     out.push_str(&format!("{} · {exported_at} · {} messages\n\n", chat.title, messages.len()));
     for msg in messages {
-        if msg.kind == MessageKind::System {
+        if is_service_row(msg) {
             out.push_str(&format!("--- {} ---\n", msg.body));
         } else {
             let who = msg.sender.as_deref().unwrap_or("Me");
@@ -74,6 +77,20 @@ pub fn export_text(chat: &Chat, messages: &[Message], exported_at: &str) -> Stri
         }
     }
     out
+}
+
+/// Whether a message exports as a service row, with no
+/// participant attribution: system lines, and official
+/// notice cards (encryption, business, Meta AI), which
+/// have no sender and are never a participant's bubble.
+/// The one-time-code notice stays on the participant
+/// branch: it renders as an incoming-shaped bubble with
+/// a sender and timestamp, and the export keeps that
+/// shape instead of attributing it to "Me" or dropping
+/// its sender.
+fn is_service_row(msg: &Message) -> bool {
+    msg.kind == MessageKind::System
+        || matches!(msg.kind, MessageKind::Notice(kind) if kind != NoticeKind::OneTimeCode)
 }
 
 fn body_text(msg: &Message) -> String {
@@ -256,6 +273,26 @@ mod tests {
         assert!(txt.contains("[photo: hello]"), "{txt}");
         assert!(!txt.contains("vo caption"), "view-once caption leaked: {txt}");
         assert!(!txt.contains("view-once"), "view-once placeholder leaked: {txt}");
+    }
+
+    #[test]
+    fn service_notices_export_without_a_me_attribution() {
+        use core::model::NoticeKind;
+        let chats = demo_chats();
+        let mut encryption = Message::mine(30, "Messages are end-to-end encrypted", "10:30");
+        encryption.kind = MessageKind::Notice(NoticeKind::Encryption);
+        let mut code = Message::theirs(31, "Business", "123-456", "10:31");
+        code.kind = MessageKind::Notice(NoticeKind::OneTimeCode);
+        let msgs = vec![encryption, code];
+        let md = export_markdown(&chats[0], &msgs, "2026-11-14");
+        assert!(md.contains("> _Messages are end-to-end encrypted_"), "{md}");
+        assert!(!md.contains("**Me**"), "a senderless notice is not attributed to Me: {md}");
+        assert!(md.contains("**Business** (10:31):"), "{md}");
+        assert!(md.contains("123-456"), "{md}");
+        let txt = export_text(&chats[0], &msgs, "2026-11-14");
+        assert!(txt.contains("--- Messages are end-to-end encrypted ---"), "{txt}");
+        assert!(!txt.contains("Me:"), "a senderless notice is not attributed to Me: {txt}");
+        assert!(txt.contains("[10:31] Business: 123-456"), "{txt}");
     }
 
     #[test]

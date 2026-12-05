@@ -77,6 +77,7 @@ pub(super) fn live_app() -> (
         times: HashMap::new(),
         fake: true,
         logout_requested: false,
+            app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: HashMap::new(),
@@ -6442,7 +6443,7 @@ pub(super) fn roster_generation_tracks_roster_changes_only() {
     tx.send(unread_only).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(generation(&app), 5, "an unread-only re-upsert bumps it");
-    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned() }).unwrap();
+    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned(), from_snapshot_replay: false }).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(generation(&app), 6, "the removal bumps it");
 }

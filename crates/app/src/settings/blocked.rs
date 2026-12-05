@@ -356,6 +356,7 @@ mod tests {
             times: HashMap::new(),
             fake: false,
             logout_requested: false,
+            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: std::collections::HashSet::new(),
             photo_refs: HashMap::new(),

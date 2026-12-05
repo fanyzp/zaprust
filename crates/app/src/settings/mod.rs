@@ -124,6 +124,12 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "gif animation move automatically emoji",
     },
     SettingEntry {
+        id: "chats.resync_app_state",
+        tab: "Chats",
+        title_en: "Resync app state",
+        keywords: "sync repair resync drift favorites labels privacy out of date",
+    },
+    SettingEntry {
         id: "notifications.messages",
         tab: "Notifications",
         title_en: "Message notifications",

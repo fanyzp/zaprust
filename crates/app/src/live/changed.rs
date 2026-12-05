@@ -1111,6 +1111,7 @@ mod star_pin_tests {
             times: HashMap::new(),
             fake: true,
             logout_requested: false,
+            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: std::collections::HashSet::new(),
             poll_ballots: HashMap::new(),
@@ -1705,6 +1706,7 @@ mod star_pin_tests {
             chat_jid: GROUP_JID.to_owned(),
             delete_starred: false,
             last_message_timestamp: None,
+            from_snapshot_replay: false,
         })
         .unwrap();
         drain_all(&mut app, &ctx);
@@ -1760,7 +1762,7 @@ mod star_pin_tests {
             app.chatlist.chats.iter().any(|c| c.id == chat_id),
             "the chat stays until the server confirms"
         );
-        tx.send(BackendEvent::ChatDeleted { chat_jid: GROUP_JID.to_owned() }).unwrap();
+        tx.send(BackendEvent::ChatDeleted { chat_jid: GROUP_JID.to_owned(), from_snapshot_replay: false }).unwrap();
         drain_all(&mut app, &ctx);
         assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
         assert!(app.conversation.pending_chat_deletes.is_empty(), "the wait is settled");

@@ -95,6 +95,7 @@ pub(super) fn live_app() -> (
         times: HashMap::new(),
         fake: true,
         logout_requested: false,
+            app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: HashMap::new(),
@@ -2734,14 +2735,14 @@ pub(super) fn batched_delete_is_not_undone_by_a_queued_upsert() {
     // One batch: an upsert (queued for the flush), then
     // the delete. The flush runs after both.
     tx.send(counted_upsert(4)).unwrap();
-    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned() }).unwrap();
+    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned(), from_snapshot_replay: false }).unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
     assert!(!archived(&app), "and the queued upsert does not resurrect its archive row");
 
     // Delete first, then an upsert, in one batch: the
     // chat is re-created and lands in both layers.
-    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned() }).unwrap();
+    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned(), from_snapshot_replay: false }).unwrap();
     tx.send(counted_upsert(2)).unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "the re-created chat is listed");
@@ -2773,7 +2774,7 @@ pub(super) fn batched_delete_is_not_undone_by_a_queued_message() {
         false,
     )))
     .unwrap();
-    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned() }).unwrap();
+    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned(), from_snapshot_replay: false }).unwrap();
     drain_all(&mut app, &ctx);
     assert_eq!(stored(&app), 0, "the queued message is not archived after the delete");
 }
@@ -2805,6 +2806,7 @@ pub(super) fn batched_removals_are_not_undone_by_queued_messages() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: true,
         last_message_timestamp: None,
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -3001,6 +3003,7 @@ pub(super) fn a_star_flip_in_the_clear_batch_decides_the_archive() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: false,
         last_message_timestamp: None,
+        from_snapshot_replay: false,
     };
     // Filed unstarred, starred in the same batch, then
     // a keep-starred clear: the mirror spares it, and
@@ -8449,7 +8452,7 @@ pub(super) fn server_chat_deleted_removes_the_chat_everywhere() {
     app.sync_conversation();
     assert_eq!(app.conversation.conversation.len(), 1, "the doomed chat is open");
 
-    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned() }).unwrap();
+    tx.send(BackendEvent::ChatDeleted { chat_jid: CHAT_JID.to_owned(), from_snapshot_replay: false }).unwrap();
     drain_all(&mut app, &ctx);
 
     assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
@@ -8542,6 +8545,7 @@ pub(super) fn server_chat_cleared_empties_messages_but_keeps_the_chat() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: false,
         last_message_timestamp: Some(BASE_TS + 60),
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -8576,6 +8580,7 @@ pub(super) fn server_chat_cleared_empties_messages_but_keeps_the_chat() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: true,
         last_message_timestamp: None,
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -8663,6 +8668,7 @@ pub(super) fn server_chat_cleared_removes_unmirrored_rows_media_files() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: false,
         last_message_timestamp: None,
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -8676,6 +8682,7 @@ pub(super) fn server_chat_cleared_removes_unmirrored_rows_media_files() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: true,
         last_message_timestamp: None,
+        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -13611,4 +13618,80 @@ pub(super) fn channel_poll_composer_keeps_cancel_and_send_on_screen_at_twelve_op
         "the first option label paints at {:.1}, above the top of the 480 height",
         first_option.top()
     );
+}
+
+/// The #126 merge-blocker, at the application layer: a
+/// snapshot resync replay re-emits the account's stored
+/// clear/delete mutations, and applying one locally would
+/// wipe the chat's archive rows. A repair action must never
+/// destroy the archive, so a replay-tagged delete and a
+/// replay-tagged clear both leave the chat, its list entry
+/// and every stored message exactly as they were, while the
+/// same events untagged (the ordinary path, covered by the
+/// tests above) still apply in full.
+#[test]
+pub(super) fn snapshot_replay_delete_and_clear_leave_the_archive_intact() {
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    seed_chat(&mut app, &tx, &ctx);
+    let stored = |app: &App| {
+        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
+        store.messages(CHAT_JID).unwrap().len()
+    };
+    let archived = |app: &App| {
+        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
+        store.chats().unwrap().iter().any(|c| c.jid == CHAT_JID)
+    };
+    tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+        "keep1",
+        CHAT_JID,
+        Some("Sender".to_owned()),
+        "archived history",
+        BASE_TS,
+        false,
+    )))
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(stored(&app), 1, "the message is archived before the replay");
+    assert!(archived(&app));
+
+    // The replay's clear: the stored messages survive.
+    tx.send(BackendEvent::ChatCleared {
+        chat_jid: CHAT_JID.to_owned(),
+        delete_starred: true,
+        last_message_timestamp: None,
+        from_snapshot_replay: true,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(stored(&app), 1, "a replayed clear must not wipe the archive");
+    assert!(
+        app.chatlist.chats.iter().any(|c| c.id == jid_id(CHAT_JID)),
+        "the chat stays listed after a replayed clear"
+    );
+
+    // The replay's delete: the chat and its rows survive.
+    tx.send(BackendEvent::ChatDeleted {
+        chat_jid: CHAT_JID.to_owned(),
+        from_snapshot_replay: true,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(archived(&app), "a replayed delete must not remove the archive row");
+    assert_eq!(stored(&app), 1, "a replayed delete must not remove stored messages");
+    assert!(
+        app.chatlist.chats.iter().any(|c| c.id == jid_id(CHAT_JID)),
+        "the chat stays listed after a replayed delete"
+    );
+
+    // Control: the same delete untagged still applies in
+    // full, so the suppression is the tag's doing, not a
+    // broken delete path.
+    tx.send(BackendEvent::ChatDeleted {
+        chat_jid: CHAT_JID.to_owned(),
+        from_snapshot_replay: false,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(!archived(&app), "an ordinary delete still removes the archive row");
+    assert_eq!(stored(&app), 0, "an ordinary delete still removes stored messages");
 }

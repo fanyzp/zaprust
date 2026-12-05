@@ -2054,6 +2054,8 @@ impl crate::state::App {
 #[cfg(test)]
 mod mirror_pruning_tests;
 #[cfg(test)]
+mod poll_quiz_tests;
+#[cfg(test)]
 mod reaction_tests {
     use super::*;
     use crate::state::{App, Args};
@@ -3091,6 +3093,8 @@ mod reaction_tests {
             question: "Lunch?".to_owned(),
             options: vec!["Yes".to_owned(), "No".to_owned()],
             multiple: false,
+            quiz: false,
+            correct: None,
         });
         drop(cmd_rx);
         app.send_poll_draft();

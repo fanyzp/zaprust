@@ -1224,11 +1224,7 @@ MenuChoice::ListPick { .. } => {
                                 self.panels.channel_poll_multiple = false;
                             } else {
                                 self.conversation.composer.poll_draft =
-                                    Some(crate::state::PollDraft {
-                                        question: String::new(),
-                                        options: vec![String::new(), String::new()],
-                                        multiple: false,
-                                    });
+                                    Some(super::poll::new_poll_draft());
                             }
                             close = true;
                         }

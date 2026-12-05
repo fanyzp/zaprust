@@ -257,9 +257,10 @@ pub(super) fn paint_cards(
                 }
             }
         }
-        MessageKind::Poll { question, options, my_votes, .. } => {
+        MessageKind::Poll { question, options, my_votes, correct, .. } => {
             let g = layout_text(ui, question, body_font.clone(), text_color, inner_w);
             painter.galley(Pos2::new(x, y), g, text_color);
+            let reveal = quiz_reveal(*correct, mine, my_votes);
             let mut oy = y + body_galley.size().y + 8.0;
             // u64: the backend clamps each option count
             // to u32::MAX on its own, so a plain u32 sum
@@ -272,19 +273,16 @@ pub(super) fn paint_cards(
                     Stroke::new(1.2_f32, secondary),
                     egui::StrokeKind::Inside,
                 );
-                // An option the user voted for carries the
-                // icon font's check inside its box, the same
-                // mark the rest of the app uses.
-                if my_votes.contains(&opt_idx) {
-                    crate::icons::draw(
-                        painter,
-                        crate::icons::Icon::Check,
-                        Pos2::new(x + 6.5, oy + 8.5),
-                        crate::icons::SIZE_BADGE,
-                        rgb(t.accent),
-                        bubble_color,
-                    );
-                }
+                paint_poll_option_mark(
+                    painter,
+                    t,
+                    Pos2::new(x + 6.5, oy + 8.5),
+                    reveal,
+                    *correct,
+                    opt_idx,
+                    my_votes,
+                    bubble_color,
+                );
                 let g = layout_text(
                     ui,
                     label,

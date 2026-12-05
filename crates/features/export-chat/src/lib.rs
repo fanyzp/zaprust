@@ -42,7 +42,7 @@ pub fn export_markdown(chat: &Chat, messages: &[Message], exported_at: &str) -> 
     out.push_str(&format!("{exported_at} · {} messages\n\n---\n\n", messages.len()));
     for msg in messages {
         if is_service_row(msg) {
-            out.push_str(&format!("> _{}_\n\n", msg.body));
+            out.push_str(&format!("> _{}_\n\n", body_text(msg)));
         } else {
             let who = msg.sender.as_deref().unwrap_or("Me");
             out.push_str(&format!("**{who}** ({}):\n\n", msg.time));
@@ -70,7 +70,7 @@ pub fn export_text(chat: &Chat, messages: &[Message], exported_at: &str) -> Stri
     out.push_str(&format!("{} · {exported_at} · {} messages\n\n", chat.title, messages.len()));
     for msg in messages {
         if is_service_row(msg) {
-            out.push_str(&format!("--- {} ---\n", msg.body));
+            out.push_str(&format!("--- {} ---\n", body_text(msg)));
         } else {
             let who = msg.sender.as_deref().unwrap_or("Me");
             out.push_str(&format!("[{}] {who}: {}\n", msg.time, body_text(msg)));

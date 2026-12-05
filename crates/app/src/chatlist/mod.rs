@@ -580,9 +580,20 @@ impl App {
         }
         // The Archived panel's explainer: the native
         // panel opens with the official note on what
-        // archiving does, above its rows. It belongs
-        // to the filtered Archived view only, under
-        // its back header.
+        // archiving does, above its rows, and that is
+        // the panel's whole header: the native record
+        // (owner frame S2) is the back header, this
+        // explainer and the rows, nothing else. The
+        // explainer itself says where the keep-archived
+        // choice lives: Settings > Chats on the phone.
+        // No switch for it exists on this client, in
+        // this panel or in the Chat settings panel
+        // (the vendored WA Web chats settings drawer
+        // and settings hierarchy carry no archive row);
+        // the persisted keep_archived value and the
+        // unarchive-on-message behavior it drives stay
+        // exactly as they were, only the non-native
+        // switch row is gone.
         if self.shell.screen == crate::state::Screen::Archived {
             ui.add_space(SP_1);
             ui.label(
@@ -590,36 +601,6 @@ impl App {
                     .size(13.0)
                     .color(rgb(t.text_secondary)),
             );
-            ui.add_space(SP_1);
-            // Keep chats archived lives here, in the
-            // panel it describes: the native Chat
-            // settings panel does not carry the switch,
-            // and this is the one surface about
-            // archived chats. The persisted key and
-            // the unarchive-on-message behavior are
-            // the ones the switch has always driven.
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(crate::i18n::t("chats_page.keep_archived"))
-                            .size(14.0)
-                            .color(rgb(t.text_primary)),
-                    );
-                    ui.label(
-                        RichText::new(crate::i18n::t("chats_page.keep_archived_caption"))
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
-                    );
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let mut v = self.chatlist.keep_archived;
-                    crate::widgets::switch(ui, &mut v, t);
-                    if v != self.chatlist.keep_archived {
-                        self.chatlist.keep_archived = v;
-                        let _ = self.persist_settings();
-                    }
-                });
-            });
             ui.add_space(SP_1);
         }
         // The locked-chats entry row, in every layout:

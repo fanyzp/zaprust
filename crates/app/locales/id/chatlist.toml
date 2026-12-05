@@ -75,8 +75,6 @@
 "chats_page.title" = "Chat"
 "chats_page.animated_autoplay" = "Putar otomatis gambar animasi"
 "chats_page.animated_autoplay_caption" = "Buat emoji dan GIF bergerak secara otomatis"
-"chats_page.keep_archived" = "Pertahankan chat dalam arsip"
-"chats_page.keep_archived_caption" = "Chat yang diarsipkan tetap dalam arsip ketika pesan baru tiba"
 "search.messages" = "Pesan"
 "search.no_messages" = "Tidak ada pesan ditemukan"
 "search.more" = "Menampilkan {count} kecocokan terbaru"

@@ -365,6 +365,9 @@ impl Store {
                 .clone()
                 .or_else(|| existing_event.as_ref().and_then(|data| data.event_creator.clone())),
             event_ballots,
+            comment_parent_id: msg.comment_parent_id.clone().or_else(|| {
+                stored_reactions.as_ref().and_then(|data| data.comment_parent_id.clone())
+            }),
         };
         let data_json = serde_json::to_string(&data).map_err(|e| {
             StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
@@ -1197,6 +1200,7 @@ impl Store {
         msg.event_secret = data.event_secret;
         msg.event_creator = data.event_creator;
         msg.event_ballots = data.event_ballots;
+        msg.comment_parent_id = data.comment_parent_id;
         msg.expires_at = row.get(8)?;
         let flags: i64 = row.get(7)?;
         Ok((msg, flags))
@@ -1312,6 +1316,65 @@ impl Store {
             self.note_write_commit();
         }
         Ok(written)
+    }
+
+    /// Re-keys one archived message row from `old_id` to
+    /// `new_id`: a send whose wire ID the library assigned (a
+    /// channel comment) files its pending archive row under the
+    /// app-minted ID, and the confirmation naming the assigned
+    /// ID migrates the row, so the pending row does not stay
+    /// `Sending` forever under a name nothing will ever use.
+    /// When a row already exists under `new_id` (the backend's
+    /// own upsert of the confirmed message landed first), the
+    /// stale minted row is deleted instead, but its flags are
+    /// carried to the confirmed row first: a star or pin the
+    /// user set on the pending send was written under the
+    /// minted ID, and deleting the row without its flags
+    /// would silently drop the user's mark at confirmation.
+    /// Returns false when no row sits under `old_id`.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures.
+    pub fn rekey_message(
+        &self,
+        chat_jid: &str,
+        old_id: &str,
+        new_id: &str,
+    ) -> Result<bool, StoreError> {
+        if old_id == new_id {
+            return Ok(false);
+        }
+        let target_exists: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE chat_jid = ?1 AND id = ?2)",
+            params![chat_jid, new_id],
+            |row| row.get(0),
+        )?;
+        let changed = if target_exists {
+            self.conn.execute(
+                "UPDATE messages SET flags = flags | COALESCE((SELECT flags FROM messages WHERE chat_jid = ?1 AND id = ?2), 0) WHERE chat_jid = ?1 AND id = ?3",
+                params![chat_jid, old_id, new_id],
+            )?;
+            self.conn.execute(
+                "DELETE FROM messages WHERE chat_jid = ?1 AND id = ?2",
+                params![chat_jid, old_id],
+            )?
+        } else {
+            self.conn.execute(
+                "UPDATE messages SET id = ?3 WHERE chat_jid = ?1 AND id = ?2",
+                params![chat_jid, old_id, new_id],
+            )?
+        };
+        if changed > 0 {
+            self.note_write_commit();
+            // The row's identity is content: a search or reload
+            // keyed on the old ID no longer finds it, and the
+            // duplicate-drop removes a row outright, so a
+            // successful rekey advances the content revision
+            // like the other renames do.
+            self.note_revision();
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     /// Sets one archived message's body and edited mark: an

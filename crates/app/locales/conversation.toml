@@ -133,6 +133,8 @@
 "menu.message_info" = "Message info"
 "menu.message_info_live_only" = "Detailed receipt events appear here in live mode."
 "menu.reply" = "Reply"
+"menu.comment" = "Comment"
+"composer.commenting_on" = "Commenting on {name}"
 "menu.resend" = "Resend"
 "menu.react" = "React…"
 "menu.copy_text" = "Copy text"

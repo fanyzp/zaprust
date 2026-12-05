@@ -426,6 +426,12 @@ struct MessageData {
     /// monotonic: a rewrite never lowers it.
     #[serde(default)]
     delivery: Option<backend::DeliveryState>,
+    /// For a channel comment: the protocol ID of the post it
+    /// comments on, archived so the thread linkage survives a
+    /// restart like the message itself does. Rows written
+    /// before this field existed read back as None.
+    #[serde(default)]
+    comment_parent_id: Option<String>,
 }
 
 /// One stored profile picture row: (picture_id, bytes,
@@ -949,6 +955,121 @@ mod tests {
         let plain = msgs.iter().find(|m| m.id == "f2").expect("plain message stored");
         assert!(!plain.forwarded);
         assert_eq!(plain.forwarding_score, 0);
+    }
+
+    #[test]
+    fn comment_parent_linkage_round_trips() {
+        let store = Store::open_in_memory().unwrap();
+        let chat = &scripted_chats()[0];
+        store.upsert_chat(chat).unwrap();
+        let mut comment =
+            LiveMessage::text("c1", chat.jid.clone(), None, "under the post", 100, false);
+        comment.comment_parent_id = Some("post-1".to_owned());
+        store.upsert_message(&comment, 0).unwrap();
+        let plain = LiveMessage::text("p1", chat.jid.clone(), None, "the post", 90, false);
+        store.upsert_message(&plain, 0).unwrap();
+        // A rewrite that states no linkage (a receipt-driven
+        // re-upsert of the same comment) must not erase the
+        // archived parent.
+        let rewrite = LiveMessage::text("c1", chat.jid.clone(), None, "under the post", 100, false);
+        store.upsert_message(&rewrite, 0).unwrap();
+        let msgs: Vec<LiveMessage> =
+            store.messages(&chat.jid).unwrap().into_iter().map(|(m, _)| m).collect();
+        let loaded = msgs.iter().find(|m| m.id == "c1").expect("comment stored");
+        assert_eq!(loaded.comment_parent_id.as_deref(), Some("post-1"));
+        let plain = msgs.iter().find(|m| m.id == "p1").expect("post stored");
+        assert_eq!(plain.comment_parent_id, None);
+    }
+
+    #[test]
+    fn rekey_message_migrates_the_pending_row_to_the_assigned_id() {
+        let store = Store::open_in_memory().unwrap();
+        let chat = &scripted_chats()[0];
+        store.upsert_chat(chat).unwrap();
+        let mut pending =
+            LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
+        pending.delivery = Some(backend::DeliveryState::Sending);
+        pending.comment_parent_id = Some("post-1".to_owned());
+        store.upsert_message(&pending, 0).unwrap();
+        assert!(store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
+        // The migrated row answers to the assigned ID: the
+        // confirmation's delivery write now lands on it.
+        assert!(store
+            .set_message_delivery(&chat.jid, "assigned-1", backend::DeliveryState::Sent)
+            .unwrap());
+        let msgs: Vec<LiveMessage> =
+            store.messages(&chat.jid).unwrap().into_iter().map(|(m, _)| m).collect();
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].id, "assigned-1");
+        assert_eq!(msgs[0].delivery, Some(backend::DeliveryState::Sent));
+        assert_eq!(msgs[0].comment_parent_id.as_deref(), Some("post-1"));
+        // No row under the old name, and a repeat rekey is a no-op.
+        assert!(!store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
+    }
+
+    #[test]
+    fn rekey_message_advances_the_content_revision_only_when_it_changes_a_row() {
+        let store = Store::open_in_memory().unwrap();
+        let chat = &scripted_chats()[0];
+        store.upsert_chat(chat).unwrap();
+        let pending = LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
+        store.upsert_message(&pending, 0).unwrap();
+        let before = store.revision();
+        assert!(store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
+        assert_eq!(store.revision(), before + 1, "a successful rekey is a content change");
+        // No-ops (missing source, identical IDs) advance nothing.
+        assert!(!store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
+        assert!(!store.rekey_message(&chat.jid, "assigned-1", "assigned-1").unwrap());
+        assert_eq!(store.revision(), before + 1);
+    }
+
+    #[test]
+    fn rekey_message_drops_the_minted_row_when_the_assigned_row_exists() {
+        let store = Store::open_in_memory().unwrap();
+        let chat = &scripted_chats()[0];
+        store.upsert_chat(chat).unwrap();
+        let mut pending =
+            LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
+        pending.delivery = Some(backend::DeliveryState::Sending);
+        store.upsert_message(&pending, 0).unwrap();
+        let confirmed =
+            LiveMessage::text("assigned-1", chat.jid.clone(), None, "a comment", 100, true);
+        store.upsert_message(&confirmed, 0).unwrap();
+        assert!(store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
+        let msgs: Vec<LiveMessage> =
+            store.messages(&chat.jid).unwrap().into_iter().map(|(m, _)| m).collect();
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].id, "assigned-1");
+    }
+
+    /// When the confirmed row already exists, the minted
+    /// row is dropped, but a star or pin the user set on
+    /// the pending send was written under the minted ID:
+    /// the flags must land on the confirmed row, or the
+    /// user's mark silently vanishes at confirmation
+    /// (CodeRabbit #127).
+    #[test]
+    fn rekey_message_carries_the_pending_rows_flags_to_the_confirmed_row() {
+        let store = Store::open_in_memory().unwrap();
+        let chat = &scripted_chats()[0];
+        store.upsert_chat(chat).unwrap();
+        let mut pending =
+            LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
+        pending.delivery = Some(backend::DeliveryState::Sending);
+        store.upsert_message(&pending, FLAG_STARRED | FLAG_PINNED_MESSAGE).unwrap();
+        let confirmed =
+            LiveMessage::text("assigned-1", chat.jid.clone(), None, "a comment", 100, true);
+        store.upsert_message(&confirmed, 0).unwrap();
+        assert!(store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
+        assert_eq!(
+            store.message_flags(&chat.jid, "assigned-1").unwrap(),
+            FLAG_STARRED | FLAG_PINNED_MESSAGE,
+            "the pending row's star and pin survive the drop"
+        );
+        let msgs: Vec<LiveMessage> =
+            store.messages(&chat.jid).unwrap().into_iter().map(|(m, _)| m).collect();
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].id, "assigned-1");
     }
 
     #[test]

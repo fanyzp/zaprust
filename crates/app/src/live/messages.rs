@@ -1100,7 +1100,7 @@ impl crate::state::App {
             }
             let entry = session.messages.entry(chat_id).or_default();
             let mut converted = to_message_with_flags(live, flags);
-            placed_deleted = converted.deleted;
+            placed_deleted = super::comment::borrow_comment_quote(&mut converted, entry);
             // A poll creation re-delivered (history sync, a
             // receipt-driven re-upsert) carries zero counts and no
             // ballots: keep the tallies the mirror has already
@@ -1171,8 +1171,10 @@ impl crate::state::App {
                     // failure was unconfirmed, and this upsert is
                     // the confirmation, so the upsert takes its
                     // slot instead of filing a second row.
+                    // Comment parentage must match too, or a body match retires the wrong send.
                     (m.delivery == Some(Delivery::Sending)
                         || (Some(m.id) == failed_bound_id && m.delivery == Some(Delivery::Failed)))
+                        && m.comment_parent == converted.comment_parent
                         && (m.body == live.body
                             || (!matches!(converted.kind, MessageKind::Text)
                                 && std::mem::discriminant(&m.kind)
@@ -2555,13 +2557,298 @@ mod reaction_tests {
         echo.kind = core::model::MessageKind::Sticker;
         echo.delivery = Some(Delivery::Sending);
         app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
-        app.apply_message_sent(DM_JID, "stk-1");
+        app.apply_message_sent(DM_JID, "stk-1", None);
         let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert_eq!(mirror.len(), 1);
         let row = &mirror[0].1;
         assert_eq!(row.id, message_id(DM_JID, "stk-1"));
         assert!(matches!(row.kind, core::model::MessageKind::Sticker), "got {:?}", row.kind);
         assert_eq!(row.delivery, Some(Delivery::Sent));
+    }
+
+    /// The borrowed quote header of a comment on a deleted
+    /// post shows the tombstone, never the deleted post's raw
+    /// body (CodeRabbit #127: do not borrow the raw body of a
+    /// deleted parent).
+    #[test]
+    fn comment_quote_borrow_shows_the_tombstone_for_a_deleted_parent() {
+        let parent_id = message_id(GROUP_JID, "post-1");
+        let mut parent = Message::theirs(parent_id, "Alice", "the secret announcement", "09:00");
+        parent.deleted = true;
+        let entry = vec![(1_700_000_000, parent)];
+        let mut converted = Message::theirs(9_000_777, "Bob", "a comment", "09:01");
+        converted.comment_parent = Some(parent_id);
+        super::comment::borrow_comment_quote(&mut converted, &entry);
+        assert_eq!(converted.quoted_sender.as_deref(), Some("Alice"));
+        assert_eq!(converted.quoted_body.as_deref(), Some("This message was deleted"));
+        assert!(
+            !converted.quoted_body.as_deref().unwrap().contains("secret"),
+            "a deleted parent's body must never ride into a quote header"
+        );
+
+        // An undeleted parent lends its body as before.
+        let mut parent = Message::theirs(parent_id, "Alice", "the announcement", "09:00");
+        parent.deleted = false;
+        let entry = vec![(1_700_000_000, parent)];
+        let mut converted = Message::theirs(9_000_778, "Bob", "a comment", "09:01");
+        converted.comment_parent = Some(parent_id);
+        super::comment::borrow_comment_quote(&mut converted, &entry);
+        assert_eq!(converted.quoted_body.as_deref(), Some("the announcement"));
+    }
+
+    /// A comment send's confirmation names the ID the library
+    /// assigned, not the app-minted ID the echo and its archive
+    /// row were filed under: the ack migrates the archive row
+    /// to the assigned ID and advances it to Sent, so the
+    /// pending row does not stay Sending forever under the
+    /// minted name (TRIAGE #127 stale pending archive row).
+    #[test]
+    fn comment_sent_ack_migrates_the_archive_row_to_the_assigned_id() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let chat_id = jid_id(GROUP_JID);
+        app.chatlist.selected_chat = chat_id;
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
+        let echo_app_id = message_id(GROUP_JID, "minted-c1");
+        let mut echo = Message::mine(echo_app_id, "a comment", "\u{2026}");
+        echo.delivery = Some(Delivery::Sending);
+        echo.comment_parent = Some(42);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
+        app.session.protocol_ids.insert(echo_app_id, "minted-c1".to_owned());
+        let mut archived =
+            LiveMessage::text("minted-c1", GROUP_JID, None, "a comment", 1_700_000_000, true);
+        archived.delivery = Some(backend::DeliveryState::Sending);
+        archived.comment_parent_id = Some("post-1".to_owned());
+        app.session
+            .live
+            .as_ref()
+            .unwrap()
+            .store
+            .as_ref()
+            .unwrap()
+            .upsert_message(&archived, 0)
+            .unwrap();
+
+        app.apply_message_sent(GROUP_JID, "assigned-c1", Some("minted-c1"));
+
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        assert_eq!(mirror.len(), 1);
+        assert_eq!(mirror[0].1.id, message_id(GROUP_JID, "assigned-c1"));
+        assert_eq!(mirror[0].1.delivery, Some(Delivery::Sent));
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(GROUP_JID).unwrap();
+        assert_eq!(rows.len(), 1, "the minted row migrated, not duplicated: {rows:?}");
+        assert_eq!(rows[0].0.id, "assigned-c1");
+        assert_eq!(rows[0].0.delivery, Some(backend::DeliveryState::Sent));
+        assert_eq!(rows[0].0.comment_parent_id.as_deref(), Some("post-1"));
+    }
+
+    /// The same confirmation when the backend's own upsert
+    /// of the confirmed comment landed first: the archive
+    /// holds both the minted row (Sending, with the user's
+    /// star on it) and the confirmed row. The ack must end
+    /// with exactly the confirmed row, advanced to Sent,
+    /// carrying the star: the rekey drops the minted row,
+    /// so its flags and the delivery advance must both land
+    /// on the survivor (CodeRabbit #127: a star on a pending
+    /// comment can be lost at confirmation).
+    #[test]
+    fn comment_ack_after_the_confirmed_upsert_keeps_flags_and_marks_the_survivor_sent() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let chat_id = jid_id(GROUP_JID);
+        app.chatlist.selected_chat = chat_id;
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
+        let echo_app_id = message_id(GROUP_JID, "minted-c1");
+        let mut echo = Message::mine(echo_app_id, "a comment", "\u{2026}");
+        echo.delivery = Some(Delivery::Sending);
+        echo.comment_parent = Some(42);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
+        app.session.protocol_ids.insert(echo_app_id, "minted-c1".to_owned());
+        let mut minted =
+            LiveMessage::text("minted-c1", GROUP_JID, None, "a comment", 1_700_000_000, true);
+        minted.delivery = Some(backend::DeliveryState::Sending);
+        minted.comment_parent_id = Some("post-1".to_owned());
+        let mut confirmed =
+            LiveMessage::text("assigned-c1", GROUP_JID, None, "a comment", 1_700_000_000, true);
+        confirmed.delivery = Some(backend::DeliveryState::Sending);
+        confirmed.comment_parent_id = Some("post-1".to_owned());
+        {
+            let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
+            store.upsert_message(&minted, store::FLAG_STARRED).unwrap();
+            store.upsert_message(&confirmed, 0).unwrap();
+        }
+
+        app.apply_message_sent(GROUP_JID, "assigned-c1", Some("minted-c1"));
+
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(GROUP_JID).unwrap();
+        assert_eq!(rows.len(), 1, "only the confirmed row survives: {rows:?}");
+        assert_eq!(rows[0].0.id, "assigned-c1");
+        assert_eq!(
+            rows[0].0.delivery,
+            Some(backend::DeliveryState::Sent),
+            "the survivor advanced to Sent"
+        );
+        assert_eq!(
+            rows[0].1 & store::FLAG_STARRED,
+            store::FLAG_STARRED,
+            "the pending row's star survived the drop"
+        );
+    }
+
+    /// A correlated comment confirmation binds only its own
+    /// echo: an older plain-text echo still Sending in the same
+    /// chat must not be settled by the comment's ack, and a
+    /// confirmation whose correlated echo is unknown binds
+    /// nothing at all (CodeRabbit #127: a success acknowledgment
+    /// can bind to the wrong comment echo).
+    #[test]
+    fn correlated_comment_ack_binds_only_its_own_echo() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let chat_id = jid_id(GROUP_JID);
+        app.chatlist.selected_chat = chat_id;
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
+        let text_app_id = message_id(GROUP_JID, "minted-t1");
+        let mut text_echo = Message::mine(text_app_id, "a plain text", "\u{2026}");
+        text_echo.delivery = Some(Delivery::Sending);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, text_echo, None);
+        app.session.protocol_ids.insert(text_app_id, "minted-t1".to_owned());
+        let comment_app_id = message_id(GROUP_JID, "minted-c1");
+        let mut comment_echo = Message::mine(comment_app_id, "a comment", "\u{2026}");
+        comment_echo.delivery = Some(Delivery::Sending);
+        comment_echo.comment_parent = Some(42);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_001, comment_echo, None);
+        app.session.protocol_ids.insert(comment_app_id, "minted-c1".to_owned());
+
+        // An ack correlated to an echo this chat does not hold
+        // settles nothing.
+        app.apply_message_sent(GROUP_JID, "assigned-unknown", Some("minted-zz"));
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        assert!(mirror.iter().all(|row| row.1.delivery == Some(Delivery::Sending)));
+
+        // The comment's ack renames and settles the comment echo
+        // alone; the older text echo stays Sending.
+        app.apply_message_sent(GROUP_JID, "assigned-c1", Some("minted-c1"));
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        let text_row = mirror.iter().find(|row| row.1.id == text_app_id).unwrap();
+        assert_eq!(text_row.1.delivery, Some(Delivery::Sending), "the text echo was stolen");
+        let comment_row =
+            mirror.iter().find(|row| row.1.id == message_id(GROUP_JID, "assigned-c1")).unwrap();
+        assert_eq!(comment_row.1.delivery, Some(Delivery::Sent));
+    }
+
+    /// An own-message upsert retires a pending echo only
+    /// when the comment parentage matches: a comment
+    /// upsert arriving before its acknowledgment must not
+    /// retire a plain echo of the same body, and a plain
+    /// upsert must not retire a comment echo (CodeRabbit
+    /// #127 architecture: upsert can replace a Sending echo
+    /// by body alone, without comparing comment parents).
+    /// A comment upsert with the matching parent still
+    /// retires its own echo.
+    #[test]
+    fn upsert_retires_only_the_echo_with_matching_comment_parentage() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let chat_id = jid_id(GROUP_JID);
+        app.chatlist.selected_chat = chat_id;
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
+        let parent_app_id = message_id(GROUP_JID, "post-1");
+        let plain_app_id = message_id(GROUP_JID, "minted-t1");
+        let mut plain_echo = Message::mine(plain_app_id, "same body", "\u{2026}");
+        plain_echo.delivery = Some(Delivery::Sending);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, plain_echo, None);
+        app.session.protocol_ids.insert(plain_app_id, "minted-t1".to_owned());
+
+        // The comment's own upsert lands first, same body:
+        // the plain echo is a different send and stays.
+        let mut comment_upsert =
+            LiveMessage::text("assigned-c1", GROUP_JID, None, "same body", 1_700_000_001, true);
+        comment_upsert.comment_parent_id = Some("post-1".to_owned());
+        app.apply_message_upsert(&comment_upsert);
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        assert_eq!(mirror.len(), 2, "the comment filed beside the plain echo: {mirror:?}");
+        let plain_row = mirror.iter().find(|row| row.1.id == plain_app_id).unwrap();
+        assert_eq!(plain_row.1.delivery, Some(Delivery::Sending), "the plain echo was retired");
+        let comment_row =
+            mirror.iter().find(|row| row.1.id == message_id(GROUP_JID, "assigned-c1")).unwrap();
+        assert_eq!(comment_row.1.comment_parent, Some(parent_app_id));
+
+        // And the mirror image: a plain upsert of the same
+        // body must not retire a pending comment echo.
+        let comment_app_id = message_id(GROUP_JID, "minted-c2");
+        let mut comment_echo = Message::mine(comment_app_id, "same body", "\u{2026}");
+        comment_echo.delivery = Some(Delivery::Sending);
+        comment_echo.comment_parent = Some(parent_app_id);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_002, comment_echo, None);
+        app.session.protocol_ids.insert(comment_app_id, "minted-c2".to_owned());
+        let plain_upsert =
+            LiveMessage::text("assigned-t1", GROUP_JID, None, "same body", 1_700_000_003, true);
+        app.apply_message_upsert(&plain_upsert);
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        let comment_echo_row = mirror.iter().find(|row| row.1.id == comment_app_id).unwrap();
+        assert_eq!(
+            comment_echo_row.1.delivery,
+            Some(Delivery::Sending),
+            "the comment echo was retired by a plain upsert"
+        );
+
+        // The matching comment upsert still retires it.
+        let mut own_upsert =
+            LiveMessage::text("assigned-c2", GROUP_JID, None, "same body", 1_700_000_004, true);
+        own_upsert.comment_parent_id = Some("post-1".to_owned());
+        app.apply_message_upsert(&own_upsert);
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        assert!(
+            mirror.iter().all(|row| row.1.id != comment_app_id),
+            "the matching comment upsert retires its echo"
+        );
+        let own_row =
+            mirror.iter().find(|row| row.1.id == message_id(GROUP_JID, "assigned-c2")).unwrap();
+        assert_eq!(own_row.1.comment_parent, Some(parent_app_id));
+    }
+
+    /// A failed comment resends through the comment send path
+    /// with its parent linkage, not as a plain text (TRIAGE
+    /// #127 retried comment loses its parent).
+    #[test]
+    fn resend_of_a_failed_comment_goes_out_as_a_comment() {
+        let (mut app, _tx, _ctx, cmd_rx) = live_app();
+        let chat_id = jid_id(GROUP_JID);
+        app.chatlist.selected_chat = chat_id;
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
+        let parent_app_id = message_id(GROUP_JID, "post-1");
+        let post = Message::theirs(parent_app_id, "Alice", "the announcement", "09:00");
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, post, None);
+        app.session.protocol_ids.insert(parent_app_id, "post-1".to_owned());
+        app.session.sender_jids.insert(parent_app_id, ALICE_JID.to_owned());
+        let echo_app_id = message_id(GROUP_JID, "minted-c1");
+        let mut echo = Message::mine(echo_app_id, "a comment", "\u{2026}");
+        echo.delivery = Some(Delivery::Failed);
+        echo.comment_parent = Some(parent_app_id);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_001, echo, None);
+        app.session.protocol_ids.insert(echo_app_id, "minted-c1".to_owned());
+
+        assert!(app.resend_failed_message(echo_app_id));
+        match cmd_rx.try_recv() {
+            Ok(BackendCommand::SendComment {
+                chat_jid,
+                send_id,
+                parent_id,
+                parent_sender_jid,
+                parent_from_me,
+                body,
+            }) => {
+                assert_eq!(chat_jid, GROUP_JID);
+                assert_eq!(send_id.as_deref(), Some("minted-c1"));
+                assert_eq!(parent_id, "post-1");
+                assert_eq!(parent_sender_jid.as_deref(), Some(ALICE_JID));
+                assert!(!parent_from_me);
+                assert_eq!(body, "a comment");
+            }
+            other => panic!("expected a SendComment resend, got {other:?}"),
+        }
+        let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
+        let echo = mirror.iter().find(|(_, m)| m.id == echo_app_id).unwrap();
+        assert_eq!(echo.1.delivery, Some(Delivery::Sending));
     }
 
     /// A media send is archived under its compose-time
@@ -2592,7 +2879,7 @@ mod reaction_tests {
         assert_eq!(mirror.len(), 1);
         assert_eq!(mirror[0].1.id, message_id(DM_JID, "proto-media-1"));
         // The confirmation advances the archived row to Sent.
-        app.apply_message_sent(DM_JID, "proto-media-1");
+        app.apply_message_sent(DM_JID, "proto-media-1", None);
         let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         assert_eq!(mirror[0].1.delivery, Some(Delivery::Sent));
         let rows =
@@ -3112,7 +3399,7 @@ mod reaction_tests {
             app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
         assert_eq!(rows.len(), 2, "both sends are archived from their echoes");
         // The contact's confirmation binds the card alone.
-        app.apply_message_sent(DM_JID, &contact_id);
+        app.apply_message_sent(DM_JID, &contact_id, None);
         let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
         let media =
             mirror.iter().find(|row| row.1.id == message_id(DM_JID, "proto-media-1")).unwrap();

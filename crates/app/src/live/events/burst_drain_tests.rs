@@ -1994,6 +1994,84 @@ pub(super) fn send_failure_binds_to_its_own_chat_only() {
     );
 }
 
+/// A failed comment echo's body must not come back as a
+/// plain composer draft: the comment target is not
+/// restored with it, so the draft's Send would publish
+/// the text as an ordinary message instead of a comment
+/// on its post (CodeRabbit #127). The failed echo stays
+/// in the conversation and its Resend is the comment
+/// retry. A failed plain text keeps the existing draft
+/// restoration.
+#[test]
+pub(super) fn failed_comment_body_does_not_return_as_a_plain_draft() {
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    tx.send(dm_upsert(CHAT_JID)).unwrap();
+    drain_all(&mut app, &ctx);
+    let chat_id = jid_id(CHAT_JID);
+    // The harness app loads the machine's persisted settings,
+    // which an earlier run may have left holding a draft for
+    // this chat (the plain leg below persists one itself):
+    // start from a known-empty draft so the assertions judge
+    // only this test's failures.
+    app.conversation.composer.draft.clear();
+    app.conversation.composer.chat_drafts.remove(&chat_id);
+    let failure = |message_id: &str| BackendEvent::MessageSendFailed {
+        chat_jid: CHAT_JID.to_owned(),
+        message_id: message_id.to_owned(),
+        failure: backend::SendFailure {
+            kind: backend::SendFailureKind::Offline,
+            stage: backend::SendFailureStage::Write,
+        },
+    };
+    let draft_holds = |app: &App, body: &str| {
+        app.conversation.composer.draft == body
+            || app.conversation.composer.chat_drafts.get(&chat_id).is_some_and(|d| d == body)
+    };
+    {
+        let session = app.session.live.as_mut().unwrap();
+        let mut echo = Message {
+            delivery: Some(Delivery::Sending),
+            ..Message::mine(9_000_011, "a comment that failed".to_owned(), "…")
+        };
+        echo.comment_parent = Some(42);
+        session.messages.entry(chat_id).or_default().push((BASE_TS, echo));
+    }
+    tx.send(failure("3EB0FA11URE0000000011")).unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(
+        app.session.live.as_ref().unwrap().messages[&chat_id][0].1.delivery,
+        Some(Delivery::Failed),
+        "the comment echo itself still fails in place"
+    );
+    assert!(
+        !draft_holds(&app, "a comment that failed"),
+        "the failed comment's body must not become a plain draft"
+    );
+
+    // The plain-text control: the same failure restores
+    // the body to the draft as before.
+    {
+        let session = app.session.live.as_mut().unwrap();
+        let echo = Message {
+            delivery: Some(Delivery::Sending),
+            ..Message::mine(9_000_012, "a text that failed".to_owned(), "…")
+        };
+        session.messages.entry(chat_id).or_default().push((BASE_TS + 60, echo));
+    }
+    tx.send(failure("3EB0FA11URE0000000012")).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(
+        draft_holds(&app, "a text that failed"),
+        "a failed plain text still restores its draft"
+    );
+    // The restoration persisted the draft to the machine's
+    // settings file: scrub it back out so a later test's
+    // fresh app does not load this test's draft.
+    app.conversation.composer.draft.clear();
+    app.conversation.composer.chat_drafts.remove(&chat_id);
+    app.persist_settings();
+}
+
 /// Resend re-dispatches a failed text echo's send
 /// under the echo's OWN protocol ID (the ID its failure
 /// bound, so a retry after a post-write timeout is a
@@ -6489,6 +6567,7 @@ pub(super) fn message_sent_bind_keeps_complete_index_truthful() {
     tx.send(BackendEvent::MessageSent {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "proto-1".to_owned(),
+        echo_id: None,
     })
     .unwrap();
     drain_all(&mut app, &ctx);

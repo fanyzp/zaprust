@@ -32,6 +32,7 @@ mod calls;
 mod channel_admin;
 mod channels;
 mod chats;
+mod comment;
 mod community;
 mod contacts;
 mod directory;

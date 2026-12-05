@@ -475,6 +475,13 @@ pub struct Message {
     /// carry no field and default to `0`.
     #[serde(default)]
     pub expires_at: u64,
+    /// For a channel comment: the ID of the announcement post
+    /// this message comments on, in the same chat. A comment is
+    /// threaded under its post, not a free-standing chat
+    /// message. Older archives carry no field and default to
+    /// no parent.
+    #[serde(default)]
+    pub comment_parent: Option<u64>,
 }
 
 impl Message {
@@ -502,6 +509,7 @@ impl Message {
             forwarded: false,
             forwarding_score: 0,
             expires_at: 0,
+            comment_parent: None,
         }
     }
 
@@ -534,6 +542,7 @@ impl Message {
             forwarded: false,
             forwarding_score: 0,
             expires_at: 0,
+            comment_parent: None,
         }
     }
 
@@ -1345,6 +1354,7 @@ pub fn demo_conversation() -> Vec<Message> {
             forwarded: false,
             forwarding_score: 0,
             expires_at: 0,
+            comment_parent: None,
         },
         Message::theirs(
             101,

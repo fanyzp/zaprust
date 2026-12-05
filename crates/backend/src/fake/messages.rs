@@ -2055,6 +2055,7 @@ pub(super) fn try_handle_messages(
             ctx.events.emit(BackendEvent::MessageSent {
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
+                echo_id: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(echo));
             // Receipt stages are separate:
@@ -2112,6 +2113,12 @@ pub(super) fn try_handle_messages(
             }
 
         }
+        BackendCommand::SendComment { chat_jid, send_id, parent_id, body, .. } => {
+            super::comment::send_comment(
+                ctx,
+                super::comment::CommentCommand { chat_jid, send_id, parent_id, body },
+            );
+        }
         BackendCommand::SendInteractiveResponse {
             chat_jid,
             send_id,
@@ -2166,6 +2173,7 @@ pub(super) fn try_handle_messages(
                 ctx.events.emit(BackendEvent::MessageSent {
                     chat_jid: chat_jid.clone(),
                     message_id: id.clone(),
+                    echo_id: None,
                 });
                 ctx.events.emit(BackendEvent::MessageUpsert(echo));
                 ctx.events.emit(BackendEvent::Receipt {
@@ -2248,6 +2256,7 @@ pub(super) fn try_handle_messages(
             ctx.events.emit(BackendEvent::MessageSent {
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
+                echo_id: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(msg));
             ctx.events.emit(BackendEvent::Receipt {
@@ -2284,6 +2293,7 @@ pub(super) fn try_handle_messages(
             ctx.events.emit(BackendEvent::MessageSent {
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
+                echo_id: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(msg));
             ctx.events.emit(BackendEvent::Receipt {
@@ -2686,8 +2696,11 @@ pub(super) fn try_handle_messages(
                 echo.expires_at = ts + i64::from(ephemeral_secs);
             }
             ctx.message_state.insert((chat_jid.clone(), id.clone()), echo.clone());
-            ctx.events
-                .emit(BackendEvent::MessageSent { chat_jid: chat_jid.clone(), message_id: id });
+            ctx.events.emit(BackendEvent::MessageSent {
+                chat_jid: chat_jid.clone(),
+                message_id: id,
+                echo_id: None,
+            });
             ctx.events.emit(BackendEvent::MessageUpsert(echo));
         }
         BackendCommand::ReportSpam { chat_jid, message_id, .. } => {

@@ -1833,6 +1833,7 @@ pub(crate) struct ParkedComposer {
     pub(crate) staged: Vec<StagedMedia>,
     pub(crate) staged_caption: String,
     pub(crate) reply_to: Option<(u64, String, String)>,
+    pub(crate) comment_to: Option<(u64, String, String)>,
     pub(crate) editing_id: Option<u64>,
     pub(crate) poll_draft: Option<PollDraft>,
     pub(crate) location_draft: Option<LocationDraft>,
@@ -1844,6 +1845,7 @@ impl ParkedComposer {
         self.staged.is_empty()
             && self.staged_caption.is_empty()
             && self.reply_to.is_none()
+            && self.comment_to.is_none()
             && self.editing_id.is_none()
             && self.poll_draft.is_none()
             && self.location_draft.is_none()
@@ -1892,6 +1894,12 @@ pub(crate) struct ComposerState {
     pub(crate) location_draft: Option<LocationDraft>,
     /// Quote context for the next sent message: (id, sender, excerpt).
     pub(crate) reply_to: Option<(u64, String, String)>,
+    /// Comment context for the next sent message: the
+    /// announcement post it comments on, as (id, sender,
+    /// excerpt). Armed only in a community announcement group;
+    /// a send with this armed goes out as a channel comment on
+    /// that post instead of an ordinary chat message.
+    pub(crate) comment_to: Option<(u64, String, String)>,
     /// The message currently being edited, if any.
     pub(crate) editing_id: Option<u64>,
 }
@@ -2561,6 +2569,7 @@ impl App {
                     staged_caption: String::new(),
                     location_draft: None,
                     reply_to: None,
+                    comment_to: None,
                     editing_id: None,
                 },
                 unread_divider: initial_divider,
@@ -3190,6 +3199,7 @@ impl App {
             staged: std::mem::take(&mut self.conversation.composer.staged),
             staged_caption: std::mem::take(&mut self.conversation.composer.staged_caption),
             reply_to: self.conversation.composer.reply_to.take(),
+            comment_to: self.conversation.composer.comment_to.take(),
             editing_id: self.conversation.composer.editing_id.take(),
             poll_draft: self.conversation.composer.poll_draft.take(),
             location_draft: self.conversation.composer.location_draft.take(),
@@ -3205,6 +3215,7 @@ impl App {
             self.conversation.composer.staged = parked.staged;
             self.conversation.composer.staged_caption = parked.staged_caption;
             self.conversation.composer.reply_to = parked.reply_to;
+            self.conversation.composer.comment_to = parked.comment_to;
             self.conversation.composer.editing_id = parked.editing_id;
             self.conversation.composer.poll_draft = parked.poll_draft;
             self.conversation.composer.location_draft = parked.location_draft;
@@ -4254,6 +4265,80 @@ mod tests {
         assert!(!fresh.conversation.composer.chat_drafts.contains_key(&2));
     }
 
+    /// A draft typed against an armed comment target
+    /// persists the target with the text and restores both:
+    /// without the target the restored draft's Send would
+    /// publish the text as an ordinary top-level post
+    /// instead of a comment on the post it was written for
+    /// (CodeRabbit #127: restored comment drafts can be sent
+    /// as ordinary posts). Covers the open chat (restored in
+    /// place) and a parked chat (restored by the switch).
+    #[test]
+    fn comment_drafts_restore_their_target_through_the_settings_document() {
+        // The open chat's comment draft.
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.conversation.composer.draft = "a comment in progress".to_owned();
+        app.conversation.composer.comment_to =
+            Some((2001, "Alex".to_owned(), "the post".to_owned()));
+        let doc = app.settings_json();
+        assert_eq!(
+            doc["draft_comment_targets"]["2"],
+            serde_json::json!([2001, "Alex", "the post"]),
+            "the open comment draft's target reaches the settings document"
+        );
+        let mut fresh = reload_from_document(&doc);
+        fresh.chatlist.selected_chat = 2;
+        fresh.conversation.composer.draft = String::new();
+        fresh.restore_open_draft();
+        assert_eq!(fresh.conversation.composer.draft, "a comment in progress");
+        assert_eq!(
+            fresh.conversation.composer.comment_to,
+            Some((2001, "Alex".to_owned(), "the post".to_owned())),
+            "the restored draft keeps its comment target"
+        );
+
+        // A parked comment draft: typed in chat 2, parked by
+        // the switch to chat 3, restored by switching back.
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.conversation.composer.draft = "a parked comment".to_owned();
+        app.conversation.composer.comment_to =
+            Some((2001, "Alex".to_owned(), "the post".to_owned()));
+        app.select_chat_now(3);
+        let doc = app.settings_json();
+        assert_eq!(
+            doc["draft_comment_targets"]["2"],
+            serde_json::json!([2001, "Alex", "the post"]),
+            "the parked comment draft's target reaches the settings document"
+        );
+        let mut fresh = reload_from_document(&doc);
+        fresh.select_chat_now(2);
+        assert_eq!(fresh.conversation.composer.draft, "a parked comment");
+        assert_eq!(
+            fresh.conversation.composer.comment_to,
+            Some((2001, "Alex".to_owned(), "the post".to_owned())),
+            "the switch restores the parked draft's comment target"
+        );
+
+        // A plain draft carries no target entry and restores
+        // with no target armed.
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.conversation.composer.draft = "an ordinary draft".to_owned();
+        let doc = app.settings_json();
+        assert!(
+            doc["draft_comment_targets"].get("2").is_none(),
+            "a plain draft writes no comment target: {doc}"
+        );
+        let mut fresh = reload_from_document(&doc);
+        fresh.chatlist.selected_chat = 2;
+        fresh.conversation.composer.draft = String::new();
+        fresh.restore_open_draft();
+        assert_eq!(fresh.conversation.composer.draft, "an ordinary draft");
+        assert!(fresh.conversation.composer.comment_to.is_none());
+    }
+
     fn media_msg(id: u64, view_once: bool) -> Message {
         let mut msg = Message::theirs(id, "Sarah", "", "10:00");
         msg.kind = core::model::MessageKind::Image { caption: String::new(), view_once };
@@ -4704,6 +4789,32 @@ mod tests {
         );
     }
 
+    /// While a comment target is armed, staged files are
+    /// refused untouched: sending them would publish them as
+    /// standalone posts instead of comments (CodeRabbit #127,
+    /// outside-diff finding).
+    #[test]
+    fn send_staged_refuses_while_a_comment_target_is_armed() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.conversation.composer.staged.push(staged_photo("for-two.png"));
+        app.conversation.composer.staged_chat = Some(2);
+        app.conversation.composer.comment_to =
+            Some((2001, "Alex".to_owned(), "the post".to_owned()));
+        let stored_before = app.chatlist.chats.iter().find(|c| c.id == 2).unwrap().messages.len();
+        let mut engaged = false;
+        app.send_staged(&mut engaged);
+        assert!(!engaged, "a refused send is not an engagement");
+        assert_eq!(app.conversation.composer.staged.len(), 1, "the stage stays in place");
+        assert!(app.conversation.composer.comment_to.is_some(), "the target stays armed");
+        assert!(app.shell.notice.is_some(), "the refusal is surfaced, not silent");
+        assert_eq!(
+            app.chatlist.chats.iter().find(|c| c.id == 2).unwrap().messages.len(),
+            stored_before,
+            "nothing may be delivered while the comment banner is armed"
+        );
+    }
+
     #[test]
     fn switching_chats_cancels_an_active_recording() {
         let mut app = demo_app();
@@ -4723,6 +4834,43 @@ mod tests {
         assert!(!engaged);
         assert_eq!(app.conversation.conversation.len(), conversation_before);
         assert_eq!(app.conversation.sent_counter, sent_before);
+    }
+
+    /// While a comment target is armed, a voice recording
+    /// neither starts nor finishes into a send: a voice
+    /// note has no comment form, so either would publish
+    /// it as a standalone post instead of a comment
+    /// (CodeRabbit #127). The take stays in place at the
+    /// finish-time guard, and finishing sends normally
+    /// once the target is removed.
+    #[test]
+    fn recording_is_refused_while_a_comment_target_is_armed() {
+        let mut app = demo_app();
+        app.select_chat_now(1);
+        app.conversation.composer.comment_to =
+            Some((2001, "Alex".to_owned(), "the post".to_owned()));
+        app.start_recording();
+        assert!(app.media.recorder.is_none(), "no recording starts in comment mode");
+        assert!(app.shell.notice.is_some(), "the refusal is surfaced, not silent");
+
+        app.media.recorder = Some(crate::recorder::Recorder::for_test(&vec![0; 48_000]));
+        let before = app.conversation.conversation.len();
+        let sent_before = app.conversation.sent_counter;
+        let mut engaged = false;
+        app.finish_recording(&mut engaged);
+        assert!(!engaged, "a refused finish is not an engagement");
+        assert!(app.media.recorder.is_some(), "the take stays in place at the guard");
+        assert_eq!(app.conversation.conversation.len(), before, "no voice post went out");
+        assert_eq!(app.conversation.sent_counter, sent_before);
+
+        app.conversation.composer.comment_to = None;
+        app.finish_recording(&mut engaged);
+        assert!(engaged);
+        assert_eq!(
+            app.conversation.conversation.len(),
+            before + 1,
+            "the take sends once the target is removed"
+        );
     }
 
     #[test]
@@ -5152,6 +5300,25 @@ mod tests {
             Some(2001),
             "a settled message edits normally"
         );
+    }
+
+    /// Arming an edit clears the reply and comment targets:
+    /// the three composer targets are mutually exclusive, and
+    /// the submit takes the edit first, so a target left armed
+    /// would fire on the next plain send (TRIAGE #127 composer
+    /// target conflicts).
+    #[test]
+    fn start_edit_clears_the_reply_and_comment_targets() {
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.conversation.conversation.iter_mut().find(|m| m.id == 2001).unwrap().delivery =
+            Some(core::model::Delivery::Delivered);
+        app.conversation.composer.reply_to = Some((2001, "Alex".to_owned(), "hi".to_owned()));
+        app.conversation.composer.comment_to = Some((2001, "Alex".to_owned(), "hi".to_owned()));
+        app.start_edit(2001);
+        assert_eq!(app.conversation.composer.editing_id, Some(2001));
+        assert_eq!(app.conversation.composer.reply_to, None);
+        assert_eq!(app.conversation.composer.comment_to, None);
     }
 
     /// QA flag lands on the conversation at narrow widths.

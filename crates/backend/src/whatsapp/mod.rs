@@ -22,6 +22,7 @@ mod bots;
 mod business;
 mod calls;
 mod channels;
+mod comments;
 mod community;
 mod contact_ops;
 pub(crate) mod favorites;

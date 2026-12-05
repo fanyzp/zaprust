@@ -341,6 +341,7 @@ impl App {
                 }
             }
         }
+        crate::comment_drafts::load(self, v);
     }
 
     /// Moves the open chat's draft out of the parked map into
@@ -353,35 +354,20 @@ impl App {
     /// --demo-draft QA hook) wins; the parked copy then stays
     /// parked and resurfaces on the next switch back.
     pub(crate) fn restore_open_draft(&mut self) {
+        let selected = self.chatlist.selected_chat;
+        let mut restored = false;
         if self.conversation.composer.draft.is_empty() {
-            if let Some(draft) =
-                self.conversation.composer.chat_drafts.remove(&self.chatlist.selected_chat)
-            {
+            if let Some(draft) = self.conversation.composer.chat_drafts.remove(&selected) {
                 self.conversation.composer.draft = draft;
+                restored = true;
             }
         }
-    }
-
-    /// The drafts value of the settings document: every parked
-    /// per-chat draft plus the open chat's draft under the
-    /// selected chat's id, keyed by chat id as a string (JSON
-    /// object keys are strings). Whitespace-only drafts carry
-    /// nothing worth restoring and are left out, the parking
-    /// rule in switch_composer_chat applied on the way out.
-    fn drafts_document(&self) -> serde_json::Value {
-        let mut map = serde_json::Map::new();
-        for (id, draft) in &self.conversation.composer.chat_drafts {
-            if !draft.trim().is_empty() {
-                map.insert(id.to_string(), serde_json::Value::String(draft.clone()));
-            }
+        // The restored draft's comment target rides with
+        // it, or the draft's Send would go out as an
+        // ordinary post (see comment_drafts).
+        if restored {
+            crate::comment_drafts::restore_open_target(self, selected);
         }
-        if !self.conversation.composer.draft.trim().is_empty() {
-            map.insert(
-                self.chatlist.selected_chat.to_string(),
-                serde_json::Value::String(self.conversation.composer.draft.clone()),
-            );
-        }
-        serde_json::Value::Object(map)
     }
 
     /// Persists the settings the user can change (privacy toggles,
@@ -417,7 +403,8 @@ impl App {
             "link_previews": self.settings.link_previews,
             "zoom_percent": self.settings.zoom_percent,
             "theme": self.shell.theme_choice,
-            "drafts": self.drafts_document(),
+            "drafts": crate::comment_drafts::drafts_document(self),
+            "draft_comment_targets": crate::comment_drafts::document(self),
             // No "seed" here: the built-in
             // schemes are fixed palettes from the canonical
             // seed constant, so there is no user seed to write.

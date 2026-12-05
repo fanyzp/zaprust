@@ -1655,14 +1655,28 @@ impl crate::state::App {
     /// time, so it matches directly (and a Failed echo
     /// re-confirmed by a successful resend binds the same way).
     /// The oldest-pending bind remains only as a safety net
-    /// for an echo whose confirmation names an ID the echo
-    /// does not carry. From here the backend's own upsert
-    /// replaces the echo by ID and receipts find it directly.
-    pub(crate) fn apply_message_sent(&mut self, chat_jid: &str, proto_id: &str) {
+    /// for an uncorrelated confirmation whose ID the echo
+    /// does not carry. A correlated confirmation (`echo_id`,
+    /// carried by sends whose protocol ID the library assigned,
+    /// such as comments) binds to that echo alone: when no echo
+    /// answers to the correlated ID, nothing binds, because the
+    /// oldest pending echo of the chat belongs to a different
+    /// send and settling it would confirm a message the server
+    /// may never have accepted. From here the backend's own
+    /// upsert replaces the echo by ID and receipts find it
+    /// directly.
+    pub(crate) fn apply_message_sent(
+        &mut self,
+        chat_jid: &str,
+        proto_id: &str,
+        echo_id: Option<&str>,
+    ) {
         let chat_id = jid_id(chat_jid);
         let mid = message_id(chat_jid, proto_id);
         self.session.protocol_ids.insert(mid, proto_id.to_owned());
+        let echo_mid = echo_id.map(|id| message_id(chat_jid, id));
         let mut bound = false;
+        let mut bound_old_proto: Option<String> = None;
         if let Some(session) = &mut self.session.live {
             // The search enumerates positions so the index entry
             // can follow the bind when the echo still carries a
@@ -1675,6 +1689,19 @@ impl crate::state::App {
                         && matches!(row.1.delivery, Some(Delivery::Sending | Delivery::Failed))
                 });
                 let pos = exact.or_else(|| {
+                    if let Some(echo_mid) = &echo_mid {
+                        // A correlated confirmation settles only
+                        // its own echo (filed under the correlated
+                        // ID), never another send's pending echo.
+                        return entry.iter().position(|row| {
+                            &row.1.id == echo_mid
+                                && row.1.is_mine()
+                                && matches!(
+                                    row.1.delivery,
+                                    Some(Delivery::Sending | Delivery::Failed)
+                                )
+                        });
+                    }
                     entry
                         .iter()
                         .enumerate()
@@ -1700,6 +1727,7 @@ impl crate::state::App {
                 Some((pos, old_id))
             });
             if let Some((pos, old_id)) = bind {
+                bound_old_proto = self.session.protocol_ids.get(&old_id).cloned();
                 if old_id != mid {
                     session.reindex_message_id(chat_id, pos, old_id, mid);
                     // The preview memo follows the rename, or it names a dead ID.
@@ -1724,22 +1752,73 @@ impl crate::state::App {
             self.refresh_preview_from_mirror(chat_id);
         }
         if bound {
+            // A send whose wire ID the library assigned (a
+            // channel comment) filed its pending archive row
+            // under the app-minted ID: migrate that row to the
+            // confirmed protocol ID, or the minted row stays
+            // Sending forever and resend refuses it as unsettled.
+            // Outside a batch the delivery advance lands on the
+            // minted row BEFORE the rekey, so the Sent state
+            // travels with the row to its new ID: a rekey that
+            // fails (or a stop between the two writes) then
+            // leaves a Sent row under the minted ID instead of
+            // a Sending row no later write can advance, and a
+            // rekey that finds no minted row (the confirmed
+            // upsert landed first) falls through to the write
+            // under the confirmed ID below.
+            let store = self.session.live.as_ref().and_then(|session| session.store.as_ref());
+            let migrated = match bound_old_proto.as_deref() {
+                Some(old_proto) if old_proto != proto_id => {
+                    // A confirmed row already under the new ID
+                    // means the rekey drops the minted row
+                    // instead of renaming it: the advance then
+                    // dies with the minted row, so the write
+                    // under the confirmed ID below must still
+                    // run. Only a true rename carries the
+                    // advance to the new ID.
+                    let rename = store.is_some_and(|store| {
+                        !store.has_message(chat_jid, proto_id).unwrap_or(true)
+                    });
+                    let mut advanced = false;
+                    if !self.session.event_batch.active {
+                        if let Some(store) = store {
+                            advanced = store
+                                .set_message_delivery(
+                                    chat_jid,
+                                    old_proto,
+                                    backend::DeliveryState::Sent,
+                                )
+                                .unwrap_or(false);
+                        }
+                    }
+                    let rekeyed = store.is_some_and(|store| {
+                        store.rekey_message(chat_jid, old_proto, proto_id).unwrap_or(false)
+                    });
+                    Some(advanced && rekeyed && rename)
+                }
+                _ => None,
+            };
             // The confirmation is archived through the monotonic
             // delivery path: a pending row advances to Sent, and
             // a row the receipts already advanced further is
             // never lowered. Inside a batch the write queues
-            // with the batch's other delivery writes.
+            // with the batch's other delivery writes. A row the
+            // advance-and-rekey above already settled is not
+            // written twice.
             if self.session.event_batch.active {
                 self.session.event_batch.delivery_writes.push((
                     chat_jid.to_owned(),
                     proto_id.to_owned(),
                     backend::DeliveryState::Sent,
                 ));
-            } else if let Some(store) =
-                self.session.live.as_ref().and_then(|session| session.store.as_ref())
-            {
-                let _ =
-                    store.set_message_delivery(chat_jid, proto_id, backend::DeliveryState::Sent);
+            } else if migrated != Some(true) {
+                if let Some(store) = store {
+                    let _ = store.set_message_delivery(
+                        chat_jid,
+                        proto_id,
+                        backend::DeliveryState::Sent,
+                    );
+                }
             }
             if self.chatlist.selected_chat == chat_id {
                 self.sync_conversation();
@@ -1968,11 +2047,57 @@ impl crate::state::App {
             return false;
         };
         let ephemeral_secs = self.ephemeral_secs_of(chat_id);
+        // A comment echo is a Text-kind message whose wire
+        // form is the comment send, not a plain text: without
+        // its parent linkage a resend would land as an
+        // unthreaded chat message. Resolve the parent's
+        // protocol identity the same way the original send
+        // did; a parent this session cannot name refuses the
+        // resend instead of degrading it.
+        //
+        // Known limitation (CodeRabbit #127, architecture
+        // finding): the same-ID duplicate protection the doc
+        // above describes for the other kinds does not carry
+        // to comments. The library's comments facade mints a
+        // fresh wire ID per send and accepts no caller-chosen
+        // ID, so a comment retry whose original attempt reached
+        // WhatsApp but whose outcome was lost can publish a
+        // second comment under the same post. Closing this
+        // needs an idempotency key in the library facade; the
+        // resend itself stays, because a comment that never
+        // left the app (the common failure: rejected, offline)
+        // must remain retryable as a comment.
+        let comment_resend = match msg.comment_parent {
+            Some(parent_app) => {
+                let Some(parent_proto) = self.session.protocol_ids.get(&parent_app).cloned() else {
+                    return false;
+                };
+                let parent_sender = self.session.sender_jids.get(&parent_app).cloned();
+                let parent_from_me = self
+                    .session
+                    .live
+                    .as_ref()
+                    .and_then(|s| s.messages.get(&chat_id))
+                    .and_then(|entry| entry.iter().find(|(_, m)| m.id == parent_app))
+                    .is_some_and(|(_, m)| m.is_mine());
+                Some((parent_proto, parent_sender, parent_from_me))
+            }
+            None => None,
+        };
         // An interactive answer's echo is a plain text
         // message; without the retained spec it would fall
         // into the Text arm below and resend as a plain text,
         // losing the answer's binding to the original.
-        let command = if let Some(answer) = self.session.interactive_answers.get(&msg_id) {
+        let command = if let Some((parent_proto, parent_sender, parent_from_me)) = comment_resend {
+            BackendCommand::SendComment {
+                chat_jid: jid.clone(),
+                send_id: Some(proto_id.clone()),
+                parent_id: parent_proto,
+                parent_sender_jid: parent_sender,
+                parent_from_me,
+                body: msg.body.clone(),
+            }
+        } else if let Some(answer) = self.session.interactive_answers.get(&msg_id) {
             BackendCommand::SendInteractiveResponse {
                 chat_jid: jid.clone(),
                 send_id: Some(proto_id.clone()),

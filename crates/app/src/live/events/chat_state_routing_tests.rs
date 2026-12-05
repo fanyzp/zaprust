@@ -3970,6 +3970,7 @@ pub(super) fn a_confirmed_send_gains_its_time_and_advances_the_chat_row() {
     tx.send(BackendEvent::MessageSent {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "proto-e".to_owned(),
+        echo_id: None,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -4031,6 +4032,7 @@ pub(super) fn a_message_sent_bind_of_the_memo_source_keeps_the_rows_edits_fresh(
     tx.send(BackendEvent::MessageSent {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "proto-P".to_owned(),
+        echo_id: None,
     })
     .unwrap();
     drain_all(&mut app, &ctx);

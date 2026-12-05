@@ -41,6 +41,35 @@ pub enum BackendCommand {
         /// sends a normal, non-expiring message.
         ephemeral_secs: u32,
     },
+    /// Send a text comment on one post of a community
+    /// announcement group (a channel comment, in the official
+    /// client's words). The comment is encrypted under the
+    /// parent post's message secret, which the library resolves
+    /// from the parent reference this command carries, so the
+    /// parent must be a post this session (or an earlier one on
+    /// the same linked device) received or sent. Answered like
+    /// [`BackendCommand::SendText`]: [`BackendEvent::MessageSent`]
+    /// with the protocol ID the library assigned (the comment
+    /// send accepts no caller-minted ID, so `send_id` names the
+    /// local echo for the failure event only), or
+    /// [`BackendEvent::MessageSendFailed`] naming `send_id`.
+    SendComment {
+        /// Chat JID of the announcement group, "…@g.us".
+        chat_jid: String,
+        /// Caller-minted ID of the local echo, with the same
+        /// contract as [`BackendCommand::SendText`]'s `send_id`
+        /// except that the wire send cannot carry it (see the
+        /// command docs).
+        send_id: Option<String>,
+        /// Protocol ID of the parent post being commented on.
+        parent_id: String,
+        /// JID of the parent post's author, when known.
+        parent_sender_jid: Option<String>,
+        /// True when the parent post is this account's own.
+        parent_from_me: bool,
+        /// Comment body.
+        body: String,
+    },
     /// Upload and send a media message to a chat. The backend encrypts and uploads `data`, builds the typed media message, and sends it; failures surface as a [`BackendEvent::MessageSendFailed`] event (an empty
     /// payload is rejected up front and never uploaded).
     SendMedia {

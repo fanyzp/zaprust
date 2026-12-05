@@ -47,6 +47,7 @@ use super::*;
 use crate::conversation::{mute_apply, mute_sheet, pin_sheet};
 use crate::state::MenuChoice;
 
+mod menu_rows;
 mod new_chat;
 pub(crate) use new_chat::{new_chat_section_key, new_chat_seed};
 
@@ -246,22 +247,10 @@ impl App {
                         self.resend_failed_message(msg.id);
                         close = true;
                     }
-                    if !in_channel
-                        && msg.kind != MessageKind::Unavailable
-                        && crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Reply),
-                            &crate::i18n::t("menu.reply"),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        self.conversation.composer.reply_to = Some((
-                            msg.id,
-                            msg.sender.clone().unwrap_or_else(|| crate::i18n::t("viewer.you")),
-                            crate::widgets::truncate_chars(&msg.body, 80),
-                        ));
+                    if menu_rows::reply_row(self, ui, t, &msg, in_channel) {
+                        close = true;
+                    }
+                    if menu_rows::comment_row(self, ui, t, &msg, in_channel) {
                         close = true;
                     }
                     if crate::widgets::menu_item_icon(

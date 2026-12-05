@@ -1487,6 +1487,15 @@ pub struct LiveMessage {
     /// a second time (the first-link double count). Live
     /// arrivals leave this false.
     pub from_history: bool,
+    /// For a channel comment: the protocol ID of the post this
+    /// message comments on, in the same chat. A comment is a
+    /// threaded reply under a community announcement group post
+    /// (the library's encrypted comments), not an ordinary chat
+    /// message: the wire carries the linkage beside the body
+    /// (the decrypted comment's target key, or the plain comment
+    /// wrapper's target key), never inside it. `None` for every
+    /// message that is not a comment.
+    pub comment_parent_id: Option<String>,
 }
 
 impl LiveMessage {
@@ -1545,6 +1554,7 @@ impl LiveMessage {
             sender_verified_level: None,
             delivery: None,
             from_history: false,
+            comment_parent_id: None,
             location_thumbnail: None,
             poll_secret: None,
             poll_creator: None,

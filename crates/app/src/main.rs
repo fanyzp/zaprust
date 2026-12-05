@@ -53,6 +53,7 @@ mod channel_admin;
 mod channels;
 #[path = "chatlist/mod.rs"]
 mod chat_list;
+mod comment_drafts;
 #[path = "panels/communities.rs"]
 mod community;
 mod connect;

@@ -7,7 +7,9 @@ use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::Duration;
 
-use backend::fake::{FAKE_DEXTER_JID, FAKE_DM_JID, FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY};
+use backend::fake::{
+    FAKE_DEXTER_JID, FAKE_DM_JID, FAKE_GROUP_JID, FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY,
+};
 use backend::{
     spawn_backend, AccountRestriction, AccountRestrictionKind, BackendChannels, BackendCommand,
     BackendConfig, BackendEvent, FakeBackend,
@@ -2370,6 +2372,79 @@ fn username_lookup_failures_and_key_gate_stay_distinct() {
             assert_eq!(chat.title, "Mike Johnson");
         }
         other => panic!("expected a resolution with the key, got {other:?}"),
+    }
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+/// A comment on an announcement post echoes threaded under
+/// its parent.
+#[test]
+fn send_comment_echoes_threaded_under_its_parent_post() {
+    let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ch = spawn(FakeBackend::auto_with_log(log.clone()));
+    ch.commands
+        .send(BackendCommand::SendComment {
+            chat_jid: FAKE_GROUP_JID.to_owned(),
+            send_id: Some("echo-comment-1".to_owned()),
+            parent_id: "post-1".to_owned(),
+            parent_sender_jid: Some(FAKE_DM_JID.to_owned()),
+            parent_from_me: false,
+            body: "First comment".to_owned(),
+        })
+        .unwrap();
+    // The confirmation names a fresh protocol ID the backend
+    // assigned, correlated to the caller-minted echo ID: like
+    // the real facade, the fake does not send under the echo's
+    // own name.
+    let sent_id = match next(&ch, "MessageSent") {
+        BackendEvent::MessageSent { chat_jid, message_id, echo_id } => {
+            assert_eq!(chat_jid, FAKE_GROUP_JID);
+            assert_eq!(echo_id.as_deref(), Some("echo-comment-1"));
+            assert_ne!(message_id, "echo-comment-1");
+            message_id
+        }
+        other => panic!("expected MessageSent, got {other:?}"),
+    };
+    match next(&ch, "comment echo upsert") {
+        BackendEvent::MessageUpsert(m) => {
+            assert!(m.from_me);
+            assert_eq!(m.id, sent_id, "the upsert rides under the assigned ID");
+            assert_eq!(m.body, "First comment");
+            assert_eq!(m.comment_parent_id.as_deref(), Some("post-1"));
+        }
+        other => panic!("expected comment echo upsert, got {other:?}"),
+    }
+    let log = log.lock().unwrap();
+    assert!(
+        log.iter().any(|e| e == "send_comment:10000000002@g.us:post-1:First comment"),
+        "the command log records the comment against its parent: {log:?}"
+    );
+    drop(log);
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+/// A comment addressed to a non-group chat is refused by
+/// name.
+#[test]
+fn send_comment_to_a_non_group_chat_is_refused_by_name() {
+    let ch = spawn(FakeBackend::auto());
+    ch.commands
+        .send(BackendCommand::SendComment {
+            chat_jid: FAKE_DM_JID.to_owned(),
+            send_id: Some("echo-comment-2".to_owned()),
+            parent_id: "post-1".to_owned(),
+            parent_sender_jid: None,
+            parent_from_me: false,
+            body: "Nowhere to thread this".to_owned(),
+        })
+        .unwrap();
+    match next(&ch, "MessageSendFailed") {
+        BackendEvent::MessageSendFailed { chat_jid, message_id, failure } => {
+            assert_eq!(chat_jid, FAKE_DM_JID);
+            assert_eq!(message_id, "echo-comment-2");
+            assert_eq!(failure.kind, backend::SendFailureKind::Rejected);
+        }
+        other => panic!("expected MessageSendFailed, got {other:?}"),
     }
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }

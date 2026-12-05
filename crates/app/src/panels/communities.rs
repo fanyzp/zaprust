@@ -1507,9 +1507,14 @@ impl App {
                         // The lead row: New community, in the same row
                         // language as the community rows below it (a
                         // squircle where their cover thumbs sit, the
-                        // same label position, the same chevron). It
-                        // opens the create form; the backend exposes a
-                        // real creation command, so the row is a working
+                        // same label position). The native row's
+                        // squircle is solid accent carrying the white
+                        // community-trio glyph, and the row carries no
+                        // trailing chevron (owner's native frame,
+                        // image-0d96c6ac.png: 48 pt accent squircle,
+                        // trio ink 0.57 of the squircle). It opens the
+                        // create form; the backend exposes a real
+                        // creation command, so the row is a working
                         // entry, not a placeholder.
                         if communities.is_empty() {
                             Self::draw_communities_empty(ui, t);
@@ -1530,21 +1535,24 @@ impl App {
                                 false,
                             );
                             let thumb = egui::Rect::from_min_size(
-                                Pos2::new(rect.left() + 8.0, rect.center().y - 25.0),
-                                Vec2::splat(50.0),
+                                Pos2::new(rect.left() + 8.0, rect.center().y - 24.0),
+                                Vec2::splat(48.0),
                             );
                             ui.painter().rect_filled(
                                 thumb,
                                 CornerRadius::same(12),
-                                rgb(t.bg_panel_alt),
+                                rgb(t.accent),
                             );
+                            // The trio's ink spans 0.87 of its draw
+                            // size; 31 puts the ink at 0.56 of the
+                            // squircle, the native frame's 0.57.
                             crate::icons::draw(
                                 ui.painter(),
-                                crate::icons::Icon::Plus,
+                                crate::icons::Icon::Communities,
                                 thumb.center(),
-                                crate::icons::SIZE_TAB,
+                                31.0,
+                                rgb(t.on_accent()),
                                 rgb(t.accent),
-                                rgb(t.bg_panel_alt),
                             );
                             ui.painter().text(
                                 Pos2::new(thumb.right() + 12.0, rect.center().y),
@@ -1552,14 +1560,6 @@ impl App {
                                 crate::i18n::t("community.new"),
                                 crate::theme::medium(17.0),
                                 rgb(t.text_primary),
-                            );
-                            crate::icons::draw(
-                                ui.painter(),
-                                crate::icons::Icon::ChevronRight,
-                                Pos2::new(rect.right() - 18.0, rect.center().y),
-                                crate::icons::SIZE_CONTROL,
-                                rgb(t.text_faint),
-                                rgb(t.bg_panel),
                             );
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 create_new = true;

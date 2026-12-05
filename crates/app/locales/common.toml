@@ -47,7 +47,7 @@
 "notice.forwarding" = "Forwarding…"
 "notice.dispatch_failed" = "That action could not be sent: the session is not running. Reconnect and try again."
 "notice.resyncing_app_state" = "Resyncing your account data..."
-"notice.app_state_resynced" = "Your account data is back in sync."
+"notice.app_state_resynced" = "Your account data was refreshed from the server."
 "notice.updating_members" = "Updating members…"
 "notice.report_needs_connection" = "Reporting needs a live connection."
 "notice.report_unavailable" = "That message is not in the archive, so it cannot be reported."

@@ -4265,6 +4265,80 @@ mod tests {
         assert!(!fresh.conversation.composer.chat_drafts.contains_key(&2));
     }
 
+    /// A draft typed against an armed comment target
+    /// persists the target with the text and restores both:
+    /// without the target the restored draft's Send would
+    /// publish the text as an ordinary top-level post
+    /// instead of a comment on the post it was written for
+    /// (CodeRabbit #127: restored comment drafts can be sent
+    /// as ordinary posts). Covers the open chat (restored in
+    /// place) and a parked chat (restored by the switch).
+    #[test]
+    fn comment_drafts_restore_their_target_through_the_settings_document() {
+        // The open chat's comment draft.
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.conversation.composer.draft = "a comment in progress".to_owned();
+        app.conversation.composer.comment_to =
+            Some((2001, "Alex".to_owned(), "the post".to_owned()));
+        let doc = app.settings_json();
+        assert_eq!(
+            doc["draft_comment_targets"]["2"],
+            serde_json::json!([2001, "Alex", "the post"]),
+            "the open comment draft's target reaches the settings document"
+        );
+        let mut fresh = reload_from_document(&doc);
+        fresh.chatlist.selected_chat = 2;
+        fresh.conversation.composer.draft = String::new();
+        fresh.restore_open_draft();
+        assert_eq!(fresh.conversation.composer.draft, "a comment in progress");
+        assert_eq!(
+            fresh.conversation.composer.comment_to,
+            Some((2001, "Alex".to_owned(), "the post".to_owned())),
+            "the restored draft keeps its comment target"
+        );
+
+        // A parked comment draft: typed in chat 2, parked by
+        // the switch to chat 3, restored by switching back.
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.conversation.composer.draft = "a parked comment".to_owned();
+        app.conversation.composer.comment_to =
+            Some((2001, "Alex".to_owned(), "the post".to_owned()));
+        app.select_chat_now(3);
+        let doc = app.settings_json();
+        assert_eq!(
+            doc["draft_comment_targets"]["2"],
+            serde_json::json!([2001, "Alex", "the post"]),
+            "the parked comment draft's target reaches the settings document"
+        );
+        let mut fresh = reload_from_document(&doc);
+        fresh.select_chat_now(2);
+        assert_eq!(fresh.conversation.composer.draft, "a parked comment");
+        assert_eq!(
+            fresh.conversation.composer.comment_to,
+            Some((2001, "Alex".to_owned(), "the post".to_owned())),
+            "the switch restores the parked draft's comment target"
+        );
+
+        // A plain draft carries no target entry and restores
+        // with no target armed.
+        let mut app = demo_app();
+        app.select_chat_now(2);
+        app.conversation.composer.draft = "an ordinary draft".to_owned();
+        let doc = app.settings_json();
+        assert!(
+            doc["draft_comment_targets"].get("2").is_none(),
+            "a plain draft writes no comment target: {doc}"
+        );
+        let mut fresh = reload_from_document(&doc);
+        fresh.chatlist.selected_chat = 2;
+        fresh.conversation.composer.draft = String::new();
+        fresh.restore_open_draft();
+        assert_eq!(fresh.conversation.composer.draft, "an ordinary draft");
+        assert!(fresh.conversation.composer.comment_to.is_none());
+    }
+
     fn media_msg(id: u64, view_once: bool) -> Message {
         let mut msg = Message::theirs(id, "Sarah", "", "10:00");
         msg.kind = core::model::MessageKind::Image { caption: String::new(), view_once };

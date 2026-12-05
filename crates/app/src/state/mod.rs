@@ -3078,6 +3078,10 @@ impl App {
             let ctx = egui_ctx.clone();
             move || ctx.request_repaint()
         })));
+        // The file counterpart of that wake: a link the second
+        // process left in the inbox cannot request a repaint
+        // itself, so the watcher thread watches for it.
+        crate::deep_link::start_inbox_watcher(egui_ctx);
         app
     }
 

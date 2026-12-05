@@ -38,8 +38,14 @@ impl eframe::App for App {
     /// queued by the macOS handler, a file the second
     /// process left in the inbox, and a parked cold-start
     /// link all wait for a frame that never comes while
-    /// the window is hidden, and the handler's repaint
-    /// request is what wakes this pass to take them.
+    /// the window is hidden. The wakes that reach this pass
+    /// are the macOS handler's repaint callback and the
+    /// inbox watcher's repaint request; without one of
+    /// them the pass never runs while hidden. This is the
+    /// frame's only link drain: logic runs before every ui
+    /// call, so a visible window takes its links here too,
+    /// and the per-frame inbox budget is spent exactly once
+    /// instead of once per pass.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_tray_actions(ctx);
         crate::deep_link::poll_link_inbox(self, ctx);
@@ -100,9 +106,9 @@ impl eframe::App for App {
         ctx.set_zoom_factor(effective_pixels_per_point(self.settings.zoom_percent, mode));
         self.poll_backend(&ctx);
         self.poll_workers(&ctx);
-        // Deep links: the pending cold-start link and any link
-        // a second process forwarded into the inbox.
-        crate::deep_link::poll_link_inbox(self, &ctx);
+        // Deep links are drained by logic, which ran before
+        // this pass: polling here too would spend the frame's
+        // inbox budget a second time.
         // The device color-emoji font loads lazily behind the
         // first frames: this starts its read on
         // a worker and registers the face when the bytes land.
@@ -588,5 +594,100 @@ mod tests {
         <App as eframe::App>::logic(&mut app, &ctx, &mut frame);
         assert!(app.services.pending_link.is_none(), "the logic pass took the parked link");
         assert!(app.shell.notice.is_some(), "the link is answered, not dropped");
+    }
+
+    /// The inbox watcher wakes the app for a forwarded link:
+    /// with the watcher registered on a settled context, a
+    /// link written into the data dir's inbox requests a
+    /// repaint without any frame running, which is what lets
+    /// the hidden-window pass take it. The context is settled
+    /// first (egui's own initial repaint requests run out), so
+    /// the flag afterwards can only come from the watcher. The
+    /// registration is re-pinned each round: another test's
+    /// `App::new` may have refreshed the watcher to its own
+    /// context.
+    #[test]
+    fn inbox_watcher_wakes_the_app_for_a_forwarded_link() {
+        let ctx = egui::Context::default();
+        for _ in 0..10 {
+            if !ctx.has_requested_repaint() {
+                break;
+            }
+            let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+            out.textures_delta.clear();
+        }
+        assert!(!ctx.has_requested_repaint(), "the settled context starts quiet");
+        let mut woken = false;
+        for _ in 0..20 {
+            crate::deep_link::start_inbox_watcher(&ctx);
+            let home = backend::data_dir();
+            if !crate::deep_link::inbox_has_files(&home) {
+                let _ = crate::deep_link::forward_link(
+                    &home,
+                    "whatsheaven://chat/6281234567890@s.whatsapp.net",
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            if ctx.has_requested_repaint() {
+                woken = true;
+                break;
+            }
+        }
+        crate::deep_link::discard_link_inbox(&backend::data_dir());
+        assert!(woken, "the watcher wakes the app for a forwarded link");
+    }
+
+    /// The hidden-window pass and the visible pass share one
+    /// frame's inbox budget: logic drains eight files, the
+    /// visible pass in the same frame takes nothing more, and
+    /// the next frame's logic pass takes the rest, so a
+    /// visible window never processes sixteen files per frame.
+    /// The data-dir override is process-wide and last-wins, so
+    /// a try redirected by a parallel fixture is retried with
+    /// the override re-pinned, never trusted.
+    #[test]
+    fn logic_and_ui_share_one_inbox_budget_per_frame() {
+        let ctx = egui::Context::default();
+        let mut app = shell_app(&ctx);
+        let home = std::env::temp_dir().join("whatsheaven-shell-budget-test-home");
+        let _ = std::fs::create_dir_all(&home);
+        let count = |home: &std::path::Path| {
+            std::fs::read_dir(crate::deep_link::inbox_dir(home))
+                .map(|entries| entries.count())
+                .unwrap_or(0)
+        };
+        let mut time = 0.0;
+        let mut held = false;
+        for _ in 0..10 {
+            backend::set_data_dir_override(Some(home.clone()));
+            let inbox = crate::deep_link::inbox_dir(&home);
+            let _ = std::fs::remove_dir_all(&inbox);
+            std::fs::create_dir_all(&inbox).expect("inbox dir");
+            for i in 0..12 {
+                std::fs::write(
+                    inbox.join(format!("link-{i:02}.link")),
+                    "whatsheaven://chat/6281234567890@s.whatsapp.net",
+                )
+                .expect("write a link file");
+            }
+            let mut frame = eframe::Frame::_new_kittest();
+            <App as eframe::App>::logic(&mut app, &ctx, &mut frame);
+            if count(&home) != 4 {
+                continue;
+            }
+            run_frame(&mut app, &ctx, Vec::new(), time);
+            time += 0.05;
+            if count(&home) != 4 {
+                continue;
+            }
+            <App as eframe::App>::logic(&mut app, &ctx, &mut frame);
+            if count(&home) != 0 {
+                continue;
+            }
+            held = true;
+            break;
+        }
+        assert!(held, "the frame budget is shared between logic and ui within ten tries");
+        let _ = std::fs::remove_dir_all(crate::deep_link::inbox_dir(&home));
     }
 }

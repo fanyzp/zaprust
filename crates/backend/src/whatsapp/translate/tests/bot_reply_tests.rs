@@ -1,4 +1,6 @@
-use super::{bot_reply_id, bot_reply_payload, structured_text, BotReplyTracker};
+use super::{
+    bot_reply_id, bot_reply_payload, bot_reply_should_file, structured_text, BotReplyTracker,
+};
 use whatsapp_rust::prelude::wa;
 use whatsapp_rust::prelude::MessageField;
 
@@ -139,4 +141,46 @@ fn streams_are_scoped_to_their_chat() {
     assert!(tracker.accept("111@bot", "REPLY1", false, 10));
     assert!(!tracker.accept("222@bot", "REPLY1", true, 11), "another chat's stream is unknown");
     assert!(tracker.accept("222@bot", "REPLY1", false, 11), "its own creation files");
+}
+
+/// A textless creation still registers its stream: the
+/// first chunk of an answer can carry no text parts yet
+/// (the rich response opens before its text arrives), and
+/// the text edit that follows it must file instead of
+/// being refused as an unknown target. The creation
+/// itself files nothing: no empty bubble appears.
+#[test]
+fn a_textless_creation_registers_the_stream_for_its_text_edit() {
+    let chat = "867051314767696@bot";
+    let mut tracker = BotReplyTracker::default();
+    assert!(
+        !bot_reply_should_file(&mut tracker, chat, None, "REPLY1", 10, false),
+        "a textless creation files nothing"
+    );
+    assert!(
+        bot_reply_should_file(&mut tracker, chat, Some("REPLY1"), "REPLY2", 11, true),
+        "the text edit that follows the textless creation files"
+    );
+    assert!(
+        !bot_reply_should_file(&mut tracker, chat, Some("NOPE"), "REPLY3", 12, true),
+        "an edit of a stream no chunk created still files nothing"
+    );
+}
+
+/// A textless edit of a known stream files nothing but
+/// leaves the stream open: the text edit after it still
+/// files.
+#[test]
+fn a_textless_edit_of_a_known_stream_files_nothing_and_keeps_it_open() {
+    let chat = "867051314767696@bot";
+    let mut tracker = BotReplyTracker::default();
+    assert!(bot_reply_should_file(&mut tracker, chat, None, "REPLY1", 10, true));
+    assert!(
+        !bot_reply_should_file(&mut tracker, chat, Some("REPLY1"), "REPLY2", 11, false),
+        "a textless edit files nothing"
+    );
+    assert!(
+        bot_reply_should_file(&mut tracker, chat, Some("REPLY1"), "REPLY3", 12, true),
+        "the stream still files after its textless edit"
+    );
 }

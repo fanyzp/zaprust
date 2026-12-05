@@ -115,19 +115,20 @@ pub(in super::super) fn translate_special(
         // A chunk carrying no text parts yet files nothing, but
         // is still consumed here: the generic edit arm below
         // would report it as an edit of the prompt with an
-        // empty body.
+        // empty body. Its creation still registers in the
+        // filing book, so the text edit that follows it
+        // files instead of being refused as an unknown
+        // target (see `bot_reply_should_file`).
         if chat_jid.ends_with("@bot") {
             if let Some(edited) = bot_reply_payload(protocol) {
-                if let Some(text) = structured_text(edited) {
-                    // The filing book is held across the
-                    // accept and the upsert: two chunks of
-                    // one answer filing together must not
-                    // both pass the newness check against
-                    // the same newest timestamp.
-                    let mut replies =
-                        bot_replies.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                    emit_bot_reply(ctx, sink, book, &chat_jid, text, &mut replies);
-                }
+                // The filing book is held across the
+                // accept and the upsert: two chunks of
+                // one answer filing together must not
+                // both pass the newness check against
+                // the same newest timestamp.
+                let mut replies =
+                    bot_replies.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                emit_bot_reply(ctx, sink, book, &chat_jid, structured_text(edited), &mut replies);
                 return true;
             }
         }
@@ -315,6 +316,28 @@ impl BotReplyTracker {
     }
 }
 
+/// Whether one bot-reply chunk files, registering it
+/// first: a creation registers even when it carries no
+/// text yet, so the text edit that follows it files
+/// instead of being refused as an unknown target; an edit
+/// files only for a stream this session already created,
+/// and only when it carries text. Returns true when the
+/// caller should file the chunk's text as an upsert.
+pub(super) fn bot_reply_should_file(
+    tracker: &mut BotReplyTracker,
+    chat_jid: &str,
+    edit_target: Option<&str>,
+    chunk_id: &str,
+    timestamp: i64,
+    has_text: bool,
+) -> bool {
+    let reply_id = bot_reply_id(edit_target, chunk_id);
+    if !tracker.accept(chat_jid, reply_id, edit_target.is_some(), timestamp) {
+        return false;
+    }
+    has_text
+}
+
 /// Files one chunk of a streamed Meta AI reply as a message
 /// upsert. The chunk's flattened rich-response text is the
 /// answer's whole body as it stands, so every chunk upserts
@@ -323,13 +346,15 @@ impl BotReplyTracker {
 /// A chunk the filing book refuses (an edit of an answer
 /// this session never created, or an older chunk delivered
 /// after a newer one) files nothing: the transcript keeps
-/// the newer body.
+/// the newer body. A textless chunk registers its creation
+/// above and files nothing: no empty bubble appears, and
+/// the text edit that follows it still files.
 fn emit_bot_reply(
     ctx: &MessageContext,
     sink: &EventSink,
     book: &IdentityBook,
     chat_jid: &str,
-    text: String,
+    text: Option<String>,
     bot_replies: &mut BotReplyTracker,
 ) {
     let source = &ctx.info.source;
@@ -339,11 +364,19 @@ fn emit_bot_reply(
         .as_ref()
         .and_then(|info| info.edit_target_id.as_ref().map(ToString::to_string));
     let chunk_id = ctx.info.id.to_string();
-    let reply_id = bot_reply_id(edit_target.as_deref(), &chunk_id).to_owned();
     let timestamp = ctx.info.timestamp.as_secs();
-    if !bot_replies.accept(chat_jid, &reply_id, edit_target.is_some(), timestamp) {
+    if !bot_reply_should_file(
+        bot_replies,
+        chat_jid,
+        edit_target.as_deref(),
+        &chunk_id,
+        timestamp,
+        text.is_some(),
+    ) {
         return;
     }
+    let Some(text) = text else { return };
+    let reply_id = bot_reply_id(edit_target.as_deref(), &chunk_id).to_owned();
     let push_name = ctx.info.push_name.trim();
     let sender_jid = source.sender.to_string();
     let sender_name = if source.is_from_me {

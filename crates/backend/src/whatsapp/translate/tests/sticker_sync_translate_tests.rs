@@ -17,8 +17,7 @@ fn favorite_sticker_update_crosses_the_boundary() {
     let (sink, rx) = sink();
     let mut action = whatsapp_rust::prelude::wa::sync_action_value::StickerAction::default();
     action.is_favorite = Some(true);
-    let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
-        .expect("valid timestamp");
+    let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
     let event = Event::FavoriteStickerUpdate(
         FavoriteStickerUpdate::builder()
             .filehash("hash-a".to_owned())
@@ -38,8 +37,7 @@ fn favorite_sticker_update_crosses_the_boundary() {
 #[test]
 fn remove_recent_sticker_update_crosses_the_boundary() {
     let (sink, rx) = sink();
-    let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
-        .expect("valid timestamp");
+    let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
     let event = Event::RemoveRecentStickerUpdate(
         RemoveRecentStickerUpdate::builder()
             .filehash("hash-b".to_owned())

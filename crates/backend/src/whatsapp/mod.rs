@@ -311,7 +311,7 @@ mod tests {
         let response = msg.interactive_response_message.as_option().expect("interactive response");
         let body = response.body.as_option().expect("body");
         assert_eq!(body.text.as_deref(), Some("Lihat Promo"));
-        let Some(whatsapp_rust::prelude::wa::__buffa::oneof::message::interactive_response_message::InteractiveResponseMessage::NativeFlowResponseMessage(flow)) =
+        let Some(whatsapp_rust::prelude::wa::message::interactive_response_message::InteractiveResponseMessage::NativeFlowResponseMessage(flow)) =
             &response.interactive_response_message
         else {
             panic!("a native flow response: {response:?}");

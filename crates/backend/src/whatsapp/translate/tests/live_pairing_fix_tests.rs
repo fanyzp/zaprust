@@ -1432,7 +1432,7 @@ fn structured_text_recovers_the_senders_words() {
 /// resolved.
 #[test]
 fn hydrated_template_becomes_buttons_with_button_actions() {
-    use whatsapp_rust::prelude::wa::__buffa::oneof::hydrated_template_button::HydratedButton;
+    use whatsapp_rust::prelude::wa::hydrated_template_button::HydratedButton;
     let mut reply = wa::hydrated_template_button::HydratedQuickReplyButton::default();
     reply.display_text = Some("Track again".to_owned());
     reply.id = Some("track".to_owned());
@@ -1488,7 +1488,7 @@ fn hydrated_template_becomes_buttons_with_button_actions() {
 /// dropped in translation and only the body survived.
 #[test]
 fn native_flow_interactive_keeps_its_buttons() {
-    use whatsapp_rust::prelude::wa::__buffa::oneof::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    use whatsapp_rust::prelude::wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
     let flow_button = |name: &str, params: serde_json::Value| {
         let mut button =
             wa::message::interactive_message::native_flow_message::NativeFlowButton::default();
@@ -1572,7 +1572,7 @@ fn skeleton_template_files_as_unsupported() {
 /// sentence those parameters belong to.
 #[test]
 fn legacy_four_row_template_files_as_unsupported() {
-    use whatsapp_rust::prelude::wa::__buffa::oneof::message::template_message::Format;
+    use whatsapp_rust::prelude::wa::message::template_message::Format;
     let mut template = wa::message::TemplateMessage::default();
     template.format = Some(Format::FourRowTemplate(Box::default()));
     let mut msg = wa::Message::default();
@@ -1589,8 +1589,8 @@ fn legacy_four_row_template_files_as_unsupported() {
 /// extraction the bare interactive arm uses.
 #[test]
 fn template_carousel_becomes_the_carousel_kind() {
-    use whatsapp_rust::prelude::wa::__buffa::oneof::message::interactive_message::InteractiveMessage as InteractiveOneof;
-    use whatsapp_rust::prelude::wa::__buffa::oneof::message::template_message::Format;
+    use whatsapp_rust::prelude::wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    use whatsapp_rust::prelude::wa::message::template_message::Format;
     let mut card_body = wa::message::interactive_message::Body::default();
     card_body.text = Some("Red, size 42".to_owned());
     let mut card = wa::message::interactive_message::CarouselMessage::default();
@@ -1681,14 +1681,8 @@ fn channel_comment_carries_its_parent_post_linkage() {
     comment.target_message_key = MessageField::some(target);
     let mut msg = wa::Message::default();
     msg.comment_message = MessageField::some(comment);
-    assert_eq!(
-        super::super::comments::comment_parent_id_of(&msg).as_deref(),
-        Some("post-9")
-    );
-    assert_eq!(
-        super::super::comments::comment_parent_id_of(&wa::Message::text("plain")),
-        None
-    );
+    assert_eq!(super::super::comments::comment_parent_id_of(&msg).as_deref(), Some("post-9"));
+    assert_eq!(super::super::comments::comment_parent_id_of(&wa::Message::text("plain")), None);
 
     let events = history_events("12345@g.us", vec![history_info("c1", false, 300, msg)]);
     let upsert = events.iter().find_map(|e| match e {

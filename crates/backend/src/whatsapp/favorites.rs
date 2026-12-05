@@ -237,8 +237,7 @@ mod tests {
             whatsapp_rust::prelude::wa::sync_action_value::favorites_action::Favorite::default();
         entry.id = Some("111@s.whatsapp.net".to_owned());
         action.favorites = vec![entry];
-        let at = whatsapp_rust::wacore::chrono::DateTime::from_timestamp(1_700_000_000, 0)
-            .expect("valid timestamp");
+        let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
         let event = Event::FavoritesUpdate(
             whatsapp_rust::wacore::types::events::FavoritesUpdate::builder()
                 .timestamp(at)

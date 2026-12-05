@@ -1,6 +1,5 @@
 use super::translate_event;
 use crate::{BackendEvent, EventSink};
-use whatsapp_rust::wacore::chrono::DateTime;
 use whatsapp_rust::wacore::types::events::{Event, PresenceUpdate};
 use whatsapp_rust::wacore::types::presence::PresenceStatus;
 use whatsapp_rust::wacore_binary::Jid;
@@ -31,7 +30,7 @@ fn presence_available_maps_to_online_without_last_seen() {
 fn presence_unavailable_carries_the_last_seen_instant() {
     let (tx, rx) = std::sync::mpsc::sync_channel(4);
     let sink = EventSink { tx, wake: std::sync::Arc::new(|| {}) };
-    let at = DateTime::from_timestamp(1_700_000_000, 0).expect("valid timestamp");
+    let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
     let event = Event::Presence(
         PresenceUpdate::builder()
             .from(contact())

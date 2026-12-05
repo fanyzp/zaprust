@@ -149,7 +149,7 @@ pub(super) fn handle_call_event(
                 sink.emit(BackendEvent::CallMissed {
                     call_id: missed.call_id.clone(),
                     chat_jid: missed.from.to_string(),
-                    at: missed.timestamp.timestamp(),
+                    at: missed.timestamp.as_secs(),
                 });
             }
         }
@@ -172,7 +172,7 @@ pub(super) fn handle_call_event(
                 call_id: ended.call_id.clone(),
                 chat_jid: ended.from.to_string(),
                 answered: matches!(ended.outcome, ElsewhereOutcome::Accepted),
-                at: ended.timestamp.timestamp(),
+                at: ended.timestamp.as_secs(),
             });
         }
         _ => {}
@@ -1398,13 +1398,12 @@ mod tests {
     /// belongs in the history.
     #[test]
     fn missed_call_clears_only_its_own_offer() {
-        use whatsapp_rust::wacore::chrono::Utc;
         let slot = ringing_slot("call-a");
         let (sink, rx) = test_sink();
         let other = std::sync::Arc::new(Event::MissedCall(MissedCall::new(
             caller(),
             "call-b".to_owned(),
-            Utc::now(),
+            whatsapp_rust::wacore::time::now_utc(),
             MissedReason::Remote,
         )));
         handle_call_event(&other, &slot, &sink);
@@ -1421,7 +1420,7 @@ mod tests {
         let own = std::sync::Arc::new(Event::MissedCall(MissedCall::new(
             caller(),
             "call-a".to_owned(),
-            Utc::now(),
+            whatsapp_rust::wacore::time::now_utc(),
             MissedReason::Remote,
         )));
         handle_call_event(&own, &slot, &sink);
@@ -1442,10 +1441,9 @@ mod tests {
     /// when the device reconnected.
     #[test]
     fn missed_call_without_an_offer_reports_its_ring_time() {
-        use whatsapp_rust::wacore::chrono::DateTime;
         let slot: CallIncoming = std::sync::Arc::new(std::sync::Mutex::new(None));
         let (sink, rx) = test_sink();
-        let at = DateTime::from_timestamp(1_700_000_000, 0).expect("valid timestamp");
+        let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
         let missed = std::sync::Arc::new(Event::MissedCall(MissedCall::new(
             caller(),
             "call-offline".to_owned(),
@@ -1470,8 +1468,7 @@ mod tests {
         outcome: ElsewhereOutcome,
         at_secs: i64,
     ) -> std::sync::Arc<Event> {
-        use whatsapp_rust::wacore::chrono::DateTime;
-        let at = DateTime::from_timestamp(at_secs, 0).expect("valid timestamp");
+        let at = whatsapp_rust::Timestamp::from_secs(at_secs).expect("valid timestamp");
         std::sync::Arc::new(Event::CallEndedElsewhere(CallEndedElsewhere::new(
             caller(),
             call_id.to_owned(),

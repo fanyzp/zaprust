@@ -799,7 +799,9 @@ fn download_error_message(error: whatsapp_rust::download::ClientDownloadError) -
         ClientDownloadError::ResourcePolicy(DownloadPolicyError::LimitExceeded { .. }) => {
             too_large_message()
         }
-        ClientDownloadError::WriterCleanup { failure, .. } => download_error_message(*failure),
+        ClientDownloadError::WriterCleanup { failure, .. } => {
+            download_error_message(*failure.into_box())
+        }
         other => format!("Download failed: {}", error_words(&other)),
     }
 }
@@ -905,7 +907,7 @@ pub(super) fn photo_ref_of(proto: &whatsapp_rust::prelude::wa::Message) -> Optio
     let hydrated = hydrated_template_of(base)?;
     match &hydrated.title {
         Some(
-            whatsapp_rust::prelude::wa::__buffa::oneof::message::template_message::hydrated_four_row_template::Title::ImageMessage(image),
+            whatsapp_rust::prelude::wa::message::template_message::hydrated_four_row_template::Title::ImageMessage(image),
         ) => photo_ref_from_image(image),
         _ => None,
     }
@@ -936,7 +938,7 @@ fn hydrated_template_of(
     }
     match &template.format {
         Some(
-            whatsapp_rust::prelude::wa::__buffa::oneof::message::template_message::Format::HydratedFourRowTemplate(
+            whatsapp_rust::prelude::wa::message::template_message::Format::HydratedFourRowTemplate(
                 hydrated,
             ),
         ) => Some(&**hydrated),
@@ -1076,7 +1078,7 @@ pub(super) fn video_ref_of(proto: &whatsapp_rust::prelude::wa::Message) -> Optio
     let hydrated = hydrated_template_of(proto)?;
     match &hydrated.title {
         Some(
-            whatsapp_rust::prelude::wa::__buffa::oneof::message::template_message::hydrated_four_row_template::Title::VideoMessage(video),
+            whatsapp_rust::prelude::wa::message::template_message::hydrated_four_row_template::Title::VideoMessage(video),
         ) => video_ref_from_video(video),
         _ => None,
     }

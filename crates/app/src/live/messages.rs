@@ -2642,6 +2642,59 @@ mod reaction_tests {
         assert_eq!(rows[0].0.comment_parent_id.as_deref(), Some("post-1"));
     }
 
+    /// The same confirmation when the backend's own upsert
+    /// of the confirmed comment landed first: the archive
+    /// holds both the minted row (Sending, with the user's
+    /// star on it) and the confirmed row. The ack must end
+    /// with exactly the confirmed row, advanced to Sent,
+    /// carrying the star: the rekey drops the minted row,
+    /// so its flags and the delivery advance must both land
+    /// on the survivor (CodeRabbit #127: a star on a pending
+    /// comment can be lost at confirmation).
+    #[test]
+    fn comment_ack_after_the_confirmed_upsert_keeps_flags_and_marks_the_survivor_sent() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        let chat_id = jid_id(GROUP_JID);
+        app.chatlist.selected_chat = chat_id;
+        app.session.live.as_mut().unwrap().jids.insert(chat_id, GROUP_JID.to_owned());
+        let echo_app_id = message_id(GROUP_JID, "minted-c1");
+        let mut echo = Message::mine(echo_app_id, "a comment", "\u{2026}");
+        echo.delivery = Some(Delivery::Sending);
+        echo.comment_parent = Some(42);
+        app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
+        app.session.protocol_ids.insert(echo_app_id, "minted-c1".to_owned());
+        let mut minted =
+            LiveMessage::text("minted-c1", GROUP_JID, None, "a comment", 1_700_000_000, true);
+        minted.delivery = Some(backend::DeliveryState::Sending);
+        minted.comment_parent_id = Some("post-1".to_owned());
+        let mut confirmed =
+            LiveMessage::text("assigned-c1", GROUP_JID, None, "a comment", 1_700_000_000, true);
+        confirmed.delivery = Some(backend::DeliveryState::Sending);
+        confirmed.comment_parent_id = Some("post-1".to_owned());
+        {
+            let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
+            store.upsert_message(&minted, store::FLAG_STARRED).unwrap();
+            store.upsert_message(&confirmed, 0).unwrap();
+        }
+
+        app.apply_message_sent(GROUP_JID, "assigned-c1", Some("minted-c1"));
+
+        let rows =
+            app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(GROUP_JID).unwrap();
+        assert_eq!(rows.len(), 1, "only the confirmed row survives: {rows:?}");
+        assert_eq!(rows[0].0.id, "assigned-c1");
+        assert_eq!(
+            rows[0].0.delivery,
+            Some(backend::DeliveryState::Sent),
+            "the survivor advanced to Sent"
+        );
+        assert_eq!(
+            rows[0].1 & store::FLAG_STARRED,
+            store::FLAG_STARRED,
+            "the pending row's star survived the drop"
+        );
+    }
+
     /// A correlated comment confirmation binds only its own
     /// echo: an older plain-text echo still Sending in the same
     /// chat must not be settled by the comment's ack, and a

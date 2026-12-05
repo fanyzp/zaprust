@@ -1755,34 +1755,70 @@ impl crate::state::App {
             // A send whose wire ID the library assigned (a
             // channel comment) filed its pending archive row
             // under the app-minted ID: migrate that row to the
-            // confirmed protocol ID before the delivery write
-            // below looks for it, or the minted row stays
+            // confirmed protocol ID, or the minted row stays
             // Sending forever and resend refuses it as unsettled.
-            if let Some(old_proto) = bound_old_proto.as_deref() {
-                if old_proto != proto_id {
-                    if let Some(store) =
-                        self.session.live.as_ref().and_then(|session| session.store.as_ref())
-                    {
-                        let _ = store.rekey_message(chat_jid, old_proto, proto_id);
+            // Outside a batch the delivery advance lands on the
+            // minted row BEFORE the rekey, so the Sent state
+            // travels with the row to its new ID: a rekey that
+            // fails (or a stop between the two writes) then
+            // leaves a Sent row under the minted ID instead of
+            // a Sending row no later write can advance, and a
+            // rekey that finds no minted row (the confirmed
+            // upsert landed first) falls through to the write
+            // under the confirmed ID below.
+            let store = self.session.live.as_ref().and_then(|session| session.store.as_ref());
+            let migrated = match bound_old_proto.as_deref() {
+                Some(old_proto) if old_proto != proto_id => {
+                    // A confirmed row already under the new ID
+                    // means the rekey drops the minted row
+                    // instead of renaming it: the advance then
+                    // dies with the minted row, so the write
+                    // under the confirmed ID below must still
+                    // run. Only a true rename carries the
+                    // advance to the new ID.
+                    let rename = store.is_some_and(|store| {
+                        !store.has_message(chat_jid, proto_id).unwrap_or(true)
+                    });
+                    let mut advanced = false;
+                    if !self.session.event_batch.active {
+                        if let Some(store) = store {
+                            advanced = store
+                                .set_message_delivery(
+                                    chat_jid,
+                                    old_proto,
+                                    backend::DeliveryState::Sent,
+                                )
+                                .unwrap_or(false);
+                        }
                     }
+                    let rekeyed = store.is_some_and(|store| {
+                        store.rekey_message(chat_jid, old_proto, proto_id).unwrap_or(false)
+                    });
+                    Some(advanced && rekeyed && rename)
                 }
-            }
+                _ => None,
+            };
             // The confirmation is archived through the monotonic
             // delivery path: a pending row advances to Sent, and
             // a row the receipts already advanced further is
             // never lowered. Inside a batch the write queues
-            // with the batch's other delivery writes.
+            // with the batch's other delivery writes. A row the
+            // advance-and-rekey above already settled is not
+            // written twice.
             if self.session.event_batch.active {
                 self.session.event_batch.delivery_writes.push((
                     chat_jid.to_owned(),
                     proto_id.to_owned(),
                     backend::DeliveryState::Sent,
                 ));
-            } else if let Some(store) =
-                self.session.live.as_ref().and_then(|session| session.store.as_ref())
-            {
-                let _ =
-                    store.set_message_delivery(chat_jid, proto_id, backend::DeliveryState::Sent);
+            } else if migrated != Some(true) {
+                if let Some(store) = store {
+                    let _ = store.set_message_delivery(
+                        chat_jid,
+                        proto_id,
+                        backend::DeliveryState::Sent,
+                    );
+                }
             }
             if self.chatlist.selected_chat == chat_id {
                 self.sync_conversation();

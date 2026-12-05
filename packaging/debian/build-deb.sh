@@ -8,6 +8,11 @@
 # Usage: build-deb.sh <binary> <version> <output-deb>
 # Example: build-deb.sh target/release/whatsheaven 1.0.0 dist/whatsheaven_1.0.0_amd64.deb
 #
+# build-deb.sh --print-deb-version <version> prints the Debian
+# Version for a Cargo version and exits; it exists so the version
+# conversion can be checked without building a package, see
+# packaging/debian/test-deb-version.sh.
+#
 # The package layout is the standard one:
 #   usr/bin/whatsheaven
 #   usr/share/applications/whatsheaven.desktop
@@ -30,9 +35,29 @@
 # so they are not runtime dependencies of the package.
 set -euo pipefail
 
+# Convert a Cargo version to the Debian Version: every '-' becomes
+# '~', so a prerelease such as 1.0.1-rc.1 sorts before its final
+# release 1.0.1 ('~' sorts before anything, even the end of the
+# string, per Debian Policy 5.6.12). Without this the raw spelling
+# becomes upstream 1.0.1 with Debian revision rc.1, which sorts
+# after 1.0.1. The RPM path does the same conversion for the same
+# reason (see build.yml). The output file name keeps the raw Cargo
+# version; only the control Version is converted. The '~' stays
+# quoted: unquoted, bash would expand it to $HOME in the
+# replacement.
+to_deb_version() { printf '%s' "${1//-/"~"}"; }
+
+if [ "${1:-}" = "--print-deb-version" ]; then
+  version="${2:?usage: build-deb.sh --print-deb-version <version>}"
+  printf '%s\n' "$(to_deb_version "$version")"
+  exit 0
+fi
+
 binary="${1:?usage: build-deb.sh <binary> <version> <output-deb>}"
 version="${2:?usage: build-deb.sh <binary> <version> <output-deb>}"
 out="${3:?usage: build-deb.sh <binary> <version> <output-deb>}"
+
+deb_version="$(to_deb_version "$version")"
 
 test -f "$binary"
 test -f packaging/debian/control
@@ -62,7 +87,7 @@ for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
   install -m 0644 "crates/app/assets/dicts/$f" \
     "$stage/usr/share/licenses/whatsheaven/dicts/$f"
 done
-sed -e "s/@VERSION@/$version/g" -e "s/@ARCH@/$arch/g" \
+sed -e "s/@VERSION@/$deb_version/g" -e "s/@ARCH@/$arch/g" \
   -e "s/@DEPENDS@/$depends/g" \
   packaging/debian/control > "$stage/DEBIAN/control"
 chmod 0644 "$stage/DEBIAN/control"

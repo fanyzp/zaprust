@@ -42,12 +42,20 @@ too_many_lines = "deny"
 cognitive_complexity = "deny"
 
 [profile.release]
-# Size-optimised codegen: in the November 2026 size pass, a scratch
-# build with opt-level "z" produced a 25,273,664 byte binary where
-# the opt-level 3 baseline measured 36,252,768 bytes (about 30
-# percent smaller). The hot paths of a chat client are I/O and
-# rendering bound, so the smaller code is worth more than the peak
-# optimisation level here.
+# Size-optimised codegen for most of the workspace: in the November
+# 2026 size pass, a scratch build with opt-level "z" produced a
+# 25,273,664 byte binary where the opt-level 3 baseline measured
+# 36,252,768 bytes (about 30 percent smaller). The hot crates below
+# are the exception: a December 2026 A/B on the perf harness (7
+# interleaved runs per cell, aarch64) measured the per-crate
+# opt-level 3 override below improving every drain cell beyond its
+# spread (20k tmpfs upsert median 383.4 -> 345.0 ms, 100k disk
+# 2506.3 -> 2099.8 ms) and the chat search bench by about 20
+# percent (72.8 -> 58.2 us/iter, allocations unchanged), at a
+# binary size cost of 28,020,104 -> 33,983,880 bytes stripped on
+# the same aarch64 build (about 21 percent, versus about 43
+# percent for full opt-level 3 in the November measurement's
+# terms). Cold code stays at "z".
 opt-level = "z"
 # Fat LTO over thin: whole-program optimisation across every crate,
 # for a smaller and faster binary at the cost of a slower link.
@@ -62,3 +70,25 @@ strip = true
 # the feature guard contain panics with catch_unwind and restart or
 # disable what failed. Aborting would take the whole app down for a
 # failure those paths are built to survive.
+
+# Per-crate opt-level 3 for the measured hot paths (see the profile
+# comment above for the A/B numbers). Everything else stays at "z".
+# The app override repeats strip = true because a package override
+# otherwise falls back to strip = "debuginfo" for the binary
+# (measured on the December 2026 A/B build: the unstripped variant
+# binary was 50,509,296 bytes against 33,983,880 stripped).
+[profile.release.package.store]
+opt-level = 3
+
+[profile.release.package.backend]
+opt-level = 3
+
+[profile.release.package.core]
+opt-level = 3
+
+[profile.release.package.app]
+opt-level = 3
+strip = true
+
+[profile.release.package.serde_json]
+opt-level = 3
